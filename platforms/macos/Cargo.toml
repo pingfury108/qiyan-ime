@@ -1,0 +1,36 @@
+[package]
+name = "qiyan-macos"
+description = "InputMethodKit host for Qiyan: system text input, candidate panel, NSH surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "qiyan-inputmethod"
+path = "src/main.rs"
+
+[dependencies]
+qiyan-core.workspace = true
+qiyan-msime.workspace = true
+qiyan-ui.workspace = true
+
+nsh-core = "0.9.0"
+nsh-base = "0.9.0"
+nsh-platform-macos = { version = "0.9.0", default-features = false }
+
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-app-kit = { version = "0.3.2", features = [
+    "NSEvent",
+    "NSPanel",
+    "NSResponder",
+    "NSScreen",
+    "NSWindow",
+] }
+objc2-input-method-kit = "0.3.2"
+
+dispatch2 = "0.3"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

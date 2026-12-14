@@ -1,0 +1,8 @@
+[package]
+name = "qiyan-core"
+description = "Input actions, composition paging and candidate snapshots shared by every Qiyan host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

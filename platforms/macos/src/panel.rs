@@ -1,0 +1,233 @@
+//! The candidate window: an AppKit panel that never activates, holding the NSH
+//! candidate surface.
+//!
+//! The panel owns window behaviour only (level, no activation, caret
+//! following); everything inside it is drawn by `qiyan_ui::Candidates`.
+//!
+//! NSH mounts an embedded app once its view is in a visible window, so the
+//! panel is created at the caret, ordered front and loaded in one step. The
+//! view is then fed through `qiyan_ui::send_view`, and the surface keeps the
+//! snapshot it was given even if it mounts a moment later.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use dispatch2::DispatchQueue;
+use nsh_platform_macos::{set_ui_sets, AppOptions, AppView, Root};
+use objc2::rc::Retained;
+use objc2::MainThreadMarker;
+use objc2::MainThreadOnly;
+use objc2_app_kit::{
+    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use qiyan_ui::{send_view, CandidateView};
+
+use crate::state;
+
+const PANEL_HEIGHT: f64 = 34.0;
+const PANEL_MIN_WIDTH: f64 = 120.0;
+const PANEL_MAX_WIDTH: f64 = 680.0;
+
+thread_local! {
+    static UI_READY: Cell<bool> = const { Cell::new(false) };
+}
+
+pub struct CandidatePanel {
+    panel: Retained<NSPanel>,
+    /// Kept alive: dropping it stops the NSH engine behind the surface.
+    _view: Rc<AppView>,
+}
+
+impl CandidatePanel {
+    /// A panel at `origin` sized `size`, already showing (empty) and mounted.
+    fn create(mtm: MainThreadMarker, origin: NSPoint, size: NSSize) -> Rc<Self> {
+        UI_READY.with(|ready| {
+            if !ready.get() {
+                set_ui_sets(vec![nsh_base::registry()]);
+                ready.set(true);
+            }
+        });
+
+        let frame = NSRect::new(origin, size);
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        panel.setLevel(NSPopUpMenuWindowLevel);
+        panel.setOpaque(false);
+        panel.setBackgroundColor(Some(&NSColor::clearColor()));
+        panel.setHasShadow(true);
+        panel.setMovable(false);
+        unsafe { panel.setReleasedWhenClosed(false) };
+        // Showing the panel must never take activation or key status from the
+        // application the user is typing in.
+        panel.setHidesOnDeactivate(false);
+        panel.setBecomesKeyOnlyIfNeeded(true);
+        panel.setFloatingPanel(true);
+        panel.setCollectionBehavior(
+            NSWindowCollectionBehavior::Transient
+                | NSWindowCollectionBehavior::IgnoresCycle
+                | NSWindowCollectionBehavior::FullScreenAuxiliary,
+        );
+
+        let view = AppView::new(mtm, AppOptions::default());
+        panel.setContentView(Some(&view.view()));
+        // NSH starts an embedded app once its view is in a visible window.
+        panel.orderFrontRegardless();
+        view.load(Root::of::<qiyan_ui::Candidates>().into());
+
+        // A click arrives on the surface's engine thread; the session belongs
+        // to the main thread.
+        qiyan_ui::on_click(|click| {
+            DispatchQueue::main().exec_async(move || {
+                state::with_host(|host| {
+                    if let Some(controller) = host.active() {
+                        controller.select_from_panel(click.row, click.stamp);
+                    }
+                });
+            });
+        });
+
+        Rc::new(Self { panel, _view: view })
+    }
+
+    pub fn send(&self, view: &CandidateView) {
+        send_view(view.clone());
+    }
+
+    /// Show `view` at `caret` (screen coordinates), creating the panel when
+    /// this is the first snapshot.
+    pub fn show(&self, mtm: MainThreadMarker, caret: Option<NSRect>, view: &CandidateView) {
+        let size = size_for(view);
+        self.panel.setContentSize(size);
+        let origin = placement(mtm, caret, size);
+        self.panel.setFrameOrigin(origin);
+        self.panel.orderFrontRegardless();
+    }
+
+    pub fn hide(&self) {
+        self.panel.orderOut(None);
+    }
+}
+
+/// The panel for `view` at `caret`, created now.
+pub fn open(
+    mtm: MainThreadMarker,
+    caret: Option<NSRect>,
+    view: &CandidateView,
+) -> Rc<CandidatePanel> {
+    let size = size_for(view);
+    let origin = placement(mtm, caret, size);
+    CandidatePanel::create(mtm, origin, size)
+}
+
+/// An estimate of the content width: text is measured as CJK or Latin.
+fn size_for(view: &CandidateView) -> NSSize {
+    let mut width = 20.0;
+    for item in &view.items {
+        width += 48.0;
+        width += text_width(&item.text, 17.0);
+        if !item.annotation.is_empty() {
+            width += 6.0 + text_width(&item.annotation, 12.0);
+        }
+    }
+    let width = width.clamp(PANEL_MIN_WIDTH, PANEL_MAX_WIDTH);
+    NSSize::new(width, PANEL_HEIGHT)
+}
+
+fn text_width(text: &str, size: f64) -> f64 {
+    text.chars()
+        .map(|ch| if ch.is_ascii() { size * 0.62 } else { size })
+        .sum()
+}
+
+fn placement(mtm: MainThreadMarker, caret: Option<NSRect>, size: NSSize) -> NSPoint {
+    let caret = caret.unwrap_or_else(|| {
+        let point = NSEvent::mouseLocation();
+        NSRect::new(point, NSSize::new(0.0, 0.0))
+    });
+    let mut x = caret.origin.x;
+    let mut y = caret.origin.y - size.height - 4.0;
+
+    let screen = NSScreen::screens(mtm)
+        .iter()
+        .find(|screen| {
+            let frame = screen.frame();
+            caret.origin.x >= frame.origin.x
+                && caret.origin.x <= frame.origin.x + frame.size.width
+                && caret.origin.y >= frame.origin.y
+                && caret.origin.y <= frame.origin.y + frame.size.height
+        })
+        .or_else(|| NSScreen::mainScreen(mtm));
+
+    if let Some(screen) = screen {
+        let visible = screen.visibleFrame();
+        // Above the caret when there is no room below, as native candidate
+        // windows do.
+        if y < visible.origin.y {
+            y = caret.origin.y + caret.size.height + 4.0;
+        }
+        x = x.min(visible.origin.x + visible.size.width - size.width);
+        x = x.max(visible.origin.x);
+        y = y.clamp(
+            visible.origin.y,
+            visible.origin.y + visible.size.height - size.height,
+        );
+    }
+    NSPoint::new(x, y)
+}
+
+/// Show the surface with sample rows and run the application: a development
+/// aid that needs no registered input source.
+pub fn preview(mtm: MainThreadMarker) -> Rc<CandidatePanel> {
+    let view = CandidateView {
+        preedit: "ni'hao".to_owned(),
+        page: 0,
+        page_count: 2,
+        total: 12,
+        show: true,
+        items: vec![
+            qiyan_ui::CandidateItem {
+                index: 0,
+                text: "你好".to_owned(),
+                annotation: String::new(),
+            },
+            qiyan_ui::CandidateItem {
+                index: 1,
+                text: "拟好".to_owned(),
+                annotation: String::new(),
+            },
+            qiyan_ui::CandidateItem {
+                index: 2,
+                text: "你好好".to_owned(),
+                annotation: String::new(),
+            },
+            qiyan_ui::CandidateItem {
+                index: 3,
+                text: "泥蚶".to_owned(),
+                annotation: "ni han".to_owned(),
+            },
+            qiyan_ui::CandidateItem {
+                index: 4,
+                text: "你还".to_owned(),
+                annotation: String::new(),
+            },
+        ],
+        highlighted: Some(0),
+        stamp: qiyan_ui::StampView {
+            session: 1,
+            revision: 1,
+            page: 0,
+        },
+    };
+    let mouse = NSEvent::mouseLocation();
+    let caret = NSRect::new(NSPoint::new(mouse.x, mouse.y + 40.0), NSSize::new(0.0, 0.0));
+    let panel = open(mtm, Some(caret), &view);
+    panel.send(&view);
+    panel
+}

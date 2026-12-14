@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/qiyan-core",
+    "crates/qiyan-msime",
+    "crates/qiyan-ui",
+    "platforms/macos",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+
+[workspace.dependencies]
+qiyan-core = { path = "crates/qiyan-core" }
+qiyan-msime = { path = "crates/qiyan-msime" }
+qiyan-ui = { path = "crates/qiyan-ui" }
+msime-engine = "=0.2.0"
+
+# The engine's neural sentence model runs per keystroke on the calling thread;
+# without optimization a dev build stalls the candidate window for seconds.
+[profile.dev.package.chinese-ime-lm]
+opt-level = 3
