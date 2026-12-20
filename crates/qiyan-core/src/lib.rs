@@ -8,6 +8,7 @@
 
 pub mod engine;
 pub mod key;
+pub mod product;
 pub mod session;
 pub mod snapshot;
 

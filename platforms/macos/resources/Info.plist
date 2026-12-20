@@ -3,17 +3,22 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh_CN</string>
+	<string>zh-Hans</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>@@EXECUTABLE@@</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.qiyan.inputmethod</string>
+	<string>@@BUNDLE_IDENTIFIER@@</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>栖言输入法</string>
+	<string>@@DISPLAY_NAME@@</string>
 	<key>CFBundleDisplayName</key>
-	<string>栖言输入法</string>
+	<string>@@DISPLAY_NAME@@</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleSignature</key>
@@ -29,15 +34,17 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>TISInputSourceID</key>
-	<string>app.qiyan.inputmethod</string>
+	<string>@@BUNDLE_IDENTIFIER@@</string>
+	<key>TISIntendedLanguage</key>
+	<string>zh-Hans</string>
 	<key>InputMethodConnectionName</key>
-	<string>QiyanIME_Connection</string>
+	<string>@@CONNECTION_NAME@@</string>
 	<key>InputMethodServerControllerClass</key>
-	<string>QiyanInputController</string>
+	<string>@@CONTROLLER_CLASS@@</string>
 	<key>InputMethodServerDelegateClass</key>
-	<string>QiyanInputServerDelegate</string>
+	<string>@@DELEGATE_CLASS@@</string>
 	<key>tsInputMethodIconFileKey</key>
-	<string>qiyan.pdf</string>
+	<string>@@INPUT_SOURCE_ICON_FILE@@</string>
 	<key>tsInputMethodCharacterRepertoireKey</key>
 	<array>
 		<string>Latn</string>
@@ -47,18 +54,18 @@
 	<dict>
 		<key>tsInputModeListKey</key>
 		<dict>
-			<key>app.qiyan.inputmethod.Quanpin</key>
+			<key>@@INPUT_MODE_IDENTIFIER@@</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>app.qiyan.inputmethod.Quanpin</string>
+				<string>@@INPUT_MODE_IDENTIFIER@@</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hans</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
-				<string>qiyan.pdf</string>
+				<string>@@INPUT_SOURCE_ICON_FILE@@</string>
 				<key>tsInputModeMenuIconFileKey</key>
-				<string>qiyan.pdf</string>
+				<string>@@INPUT_SOURCE_ICON_FILE@@</string>
 				<key>tsInputModePaletteIconFileKey</key>
-				<string>qiyan.pdf</string>
+				<string>@@INPUT_SOURCE_ICON_FILE@@</string>
 				<key>tsInputModeCharacterRepertoireKey</key>
 				<array>
 					<string>Hans</string>
@@ -77,7 +84,7 @@
 		</dict>
 		<key>tsVisibleInputModeOrderedArrayKey</key>
 		<array>
-			<string>app.qiyan.inputmethod.Quanpin</string>
+			<string>@@INPUT_MODE_IDENTIFIER@@</string>
 		</array>
 	</dict>
 </dict>

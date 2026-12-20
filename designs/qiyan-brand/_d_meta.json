@@ -1,0 +1,22 @@
+{
+  "type": "design",
+  "title": "栖言 · 栖鸟 Q",
+  "prompt": "为栖言输入法设计可编辑 SVG 标志：推荐的栖鸟 Q，青绿色品牌版与单色系统版，兼顾 16–18px 的辨识度。",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "栖鸟 Q 标志预览": {
+      "versions": [
+        {
+          "path": "preview.html",
+          "createdAt": "2026-12-20T08:11:11Z",
+          "status": "approved",
+          "subtitle": "浅色、反白、实际尺寸与输入源列表设计预览",
+          "viewport": { "width": 1200, "height": 900 }
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-12-20T08:11:11Z",
+  "updatedAt": "2026-12-20T10:44:37Z"
+}

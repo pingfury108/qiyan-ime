@@ -53,9 +53,35 @@ qiyan-core → qiyan-msime → msime-engine
 - 学习数据：`~/Library/Application Support/app.qiyan.ime`，由引擎管理。
 - 引擎的跨进程词库租约（`DictionaryAccess`）由 `MsimeRuntime` 持有，进程内共享。
 
+## 安装与注册
+
+- 产品标识来自 `qiyan_core::product`：`app.qiyan.inputmethod.Qiyan`，简体中文模式为其
+  `.Hans` 后缀。连接名从 Bundle ID 派生为 `<Bundle ID>_Connection`。
+  Info.plist 模板由同一元数据展开，宿主不另写一套 ID 或连接名。
+- 名称与标识分离：`InfoPlist.strings` 为父源及 `.Hans` 模式分别映射显示名，
+  包含简体中文和英文两套资源；应用的 `CFBundleDisplayName` 不能替代模式名。
+  栖鸟 Q 的 SVG 只作为设计源，系统输入源引用同一几何导出的 16 pt
+  `QiyanInputSourceTemplate.pdf`。不能同时打包同名 SVG/PDF，否则 AppKit 会合并为逻辑尺寸不同的表示。
+  `qiyan_macos::icons` 在主线程只读检查完整文件名和不带扩展名的真实 AppKit 加载尺寸、表示数、
+  模板属性，并测量单项菜单总高度；不缩放错误资源来掩盖问题、不激活应用或登记输入源。
+  打包在签名前验证图标、语言资源和模式名，不因品牌更新改变源 ID 或连接名。
+- 输入法只安装到 `/Library/Input Methods/Qiyan.app`。个人数据仍保留旧的数据目录名，
+  不因修正输入源 ID 而重置已有学习。开发预览不安装到系统。
+- `qiyan_macos::registration` 封装 TIS，并与安装器共享查询及验收逻辑。发现输入源与用户
+  启用输入源是不同状态；父源及可选模式均发现才算已登记。显式安装/登记仅补开关闭的父源，
+  通过公开 TIS API 操作并重新查询，不启用用户关闭的模式，也不选择当前输入法。
+  父源仍关闭或独立探针后续查不到时不能报告安装可用。
+- `xtask` 将打包校验、安装和 LaunchServices 处理分开。只清理本产品精确匹配的当前/旧 ID
+  登记，不删除其他应用。文件替换失败回滚；登记失败保留新包及原包备份并退出非零。
+- 不直接写 `com.apple.inputsources` 或 HIToolbox 偏好，不改变用户选择的输入源。
+- 登记后用 3 个独立进程以 2 秒间隔复查父源和模式，不让注册进程自身的缓存掩盖状态丢失。
+- 注册验收后才处理设置页缓存；先只读报告设置扩展实际打开的缓存路径，仅清理存在的两份
+  用户目录缓存，零文件不报刷新成功。设置或扩展仍在运行时跳过，不修改系统缓存。
+
 ## 已知缺口
 
-- 输入源注册受系统限制（见 README「已知限制」）。
+- build 5 的系统安装、登记与图标已通过用户实机验收；实际打字仍直接输出英文，
+  IMK 宿主启动、会话激活与按键处理链路待排查，中英文状态切换尚未实现。
 - 维护（词库更新、重置学习）需要独占租约与「等待空闲」协调，尚未实现。
 - `page_size` 变更会取消当前组字（避免旧布局行号错位），配置 UI 尚未接入。
 - 候选宽度为估算值；后续可改用 CoreText 测量。

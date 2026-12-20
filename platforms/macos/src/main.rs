@@ -18,13 +18,48 @@ use objc2_app_kit::NSApplicationActivationPolicy;
 use objc2_foundation::NSString;
 use objc2_input_method_kit::IMKServer;
 
-/// `InputMethodConnectionName` in `Info.plist`.
-const CONNECTION_NAME: &str = "QiyanIME_Connection";
-/// `CFBundleIdentifier` in `Info.plist`.
-const BUNDLE_IDENTIFIER: &str = "app.qiyan.inputmethod";
+use qiyan_core::product::{connection_name, BUNDLE_IDENTIFIER};
+use qiyan_macos::registration::{self, NativeRegistry};
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+
+    if std::env::args().any(|argument| argument == "--register-input-source") {
+        let result = register_this_bundle();
+        if let Err(error) = result {
+            eprintln!("registration: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--input-source-json") {
+        match registration::inspect() {
+            Ok(report) => println!(
+                "{}",
+                serde_json::to_string(&report.sources).expect("source report serializes")
+            ),
+            Err(error) => {
+                eprintln!("registry: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--input-source-registered") {
+        match registration::inspect() {
+            Ok(report) => {
+                report.print();
+                if report.ensure_registered().is_err() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("registry: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     let mtm = MainThreadMarker::new().expect("the input method starts on the main thread");
     let app = NSApplication::sharedApplication(mtm);
@@ -50,7 +85,7 @@ fn main() {
     // class has to exist before the server is created.
     controller::register();
 
-    let connection = NSString::from_str(CONNECTION_NAME);
+    let connection = NSString::from_str(&connection_name());
     let identifier = NSString::from_str(BUNDLE_IDENTIFIER);
     let server = unsafe {
         IMKServer::initWithName_bundleIdentifier(
@@ -68,4 +103,37 @@ fn main() {
 
     log::info!("qiyan input method ready");
     app.run();
+}
+
+fn register_this_bundle() -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let bundle = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::parent)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
+        .ok_or("registration must run from an assembled .app bundle")?;
+    let report = registration::register_and_check(&mut NativeRegistry, bundle, 3, || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    })?;
+    report.print();
+    report.ensure_parent_enabled()
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::ClassType;
+    use qiyan_core::product::{CONTROLLER_CLASS, DELEGATE_CLASS};
+
+    #[test]
+    fn runtime_class_names_match_the_shared_bundle_metadata() {
+        assert_eq!(
+            super::controller::QiyanInputController::NAME,
+            CONTROLLER_CLASS
+        );
+        assert_eq!(
+            super::controller::QiyanInputServerDelegate::NAME,
+            DELEGATE_CLASS
+        );
+    }
 }

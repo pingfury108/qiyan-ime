@@ -10,6 +10,7 @@ name = "qiyan-inputmethod"
 path = "src/main.rs"
 
 [dependencies]
+core-foundation = "0.10"
 qiyan-core.workspace = true
 qiyan-msime.workspace = true
 qiyan-ui.workspace = true

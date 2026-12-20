@@ -7,5 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 serde_json = "1"
-core-foundation = "0.10"
 plist = "1"
+qiyan-core.workspace = true
+qiyan-macos = { path = "../platforms/macos" }
+
+[dev-dependencies]
+resvg = { version = "0.48.1", default-features = false }
+tempfile = "3"

@@ -16,7 +16,21 @@ use qiyan_msime::{MsimeConfig, MsimeRuntime};
 
 fn resources() -> Option<PathBuf> {
     let path = PathBuf::from(std::env::var_os("QIYAN_MSIME_RESOURCES")?);
-    path.is_dir().then_some(path)
+    let path = if path.is_absolute() {
+        path
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(path)
+    };
+    let path = path
+        .canonicalize()
+        .expect("configured dictionary directory must exist");
+    assert!(path.is_dir(), "configured resources must be a directory");
+    Some(path)
 }
 
 macro_rules! skip_without_data {
@@ -80,7 +94,11 @@ fn backspace_and_cancel_leave_no_composition() {
     type_text(&mut session, "niha");
     let outcome = session.handle(Key::Backspace);
     assert!(outcome.handled);
-    assert_eq!(session.snapshot().unwrap().preedit, "nih");
+    // Display preedit has syllable separators (ni'h); the edited source is nih.
+    assert_eq!(
+        session.engine().inner().display_snapshot().editing_text,
+        "nih"
+    );
 
     let outcome = session.handle(Key::Escape);
     assert!(outcome.handled);

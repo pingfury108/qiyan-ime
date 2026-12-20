@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>栖言 · 栖鸟 Q 标志</title>
+  <!-- Context: existing macOS input-source screenshot; approved direction: perched bird + Q.
+       No external design system. SVG geometry is shared with qiyan.svg; native icons use PDF.
+       The input-source and menu rows below are design previews, not installation evidence. -->
+  <style>
+    :root { color-scheme: light; --paper:#f6f4ef; --ink:#25332e; --muted:#657269; --line:#dcded5; --surface:#fffefa; --green:#24665a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font-family:-apple-system,"SF Pro Text","PingFang SC","Noto Sans SC",sans-serif; }
+    body[data-theme="dark"] { color-scheme:dark; --paper:#171d1a; --ink:#f1f2eb; --muted:#a3ada5; --line:#39433c; --surface:#232c26; }
+    button, a { -webkit-tap-highlight-color:transparent; }
+    button { font:inherit; cursor:pointer; }
+    button:focus-visible, a:focus-visible { outline:3px solid #489986; outline-offset:4px; }
+    main { max-width:1160px; padding:34px 40px 40px; margin:auto; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:24px; margin-bottom:26px; }
+    .eyebrow, .caption { font-family:"SFMono-Regular",Consolas,monospace; letter-spacing:.08em; font-size:11px; }
+    .eyebrow { color:var(--muted); margin:0 0 8px; }
+    h1 { font-size:23px; font-weight:600; letter-spacing:.04em; margin:0; }
+    .controls { display:flex; gap:8px; }
+    .controls button { color:var(--ink); border:1px solid var(--line); background:transparent; padding:9px 13px; border-radius:6px; font-size:12px; }
+    .controls button:hover { background:var(--surface); }
+    .hero { display:grid; grid-template-columns:1fr 1fr; min-height:340px; }
+    .artboard { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; position:relative; padding:52px 28px 44px; }
+    .artboard .caption { position:absolute; top:18px; left:22px; }
+    .day { background:#edece3; color:#24665a; }
+    .night { background:#203c32; color:#f6f5ed; }
+    .day .caption { color:#566960; }
+    .night .caption { color:#bdcbbf; }
+    body[data-mono="true"] .day { color:#222b27; }
+    .mark { display:block; flex:none; fill:currentColor; }
+    .hero .mark { width:176px; height:176px; }
+    .wordmark { display:flex; align-items:baseline; gap:14px; }
+    .wordmark strong { font-size:31px; letter-spacing:.18em; font-weight:500; }
+    .wordmark span { font-size:11px; letter-spacing:.2em; }
+    .summary { display:flex; align-items:baseline; justify-content:space-between; gap:24px; padding:19px 0 22px; border-bottom:1px solid var(--line); }
+    .summary p { font-size:13px; line-height:1.7; margin:0; }
+    .summary .spec { color:var(--muted); font-size:11px; white-space:nowrap; }
+    .details { display:grid; grid-template-columns:1fr 1fr; gap:40px; margin-top:26px; }
+    h2 { font-size:13px; font-weight:600; margin:0 0 17px; }
+    .sizes { display:flex; align-items:flex-end; gap:34px; min-height:57px; }
+    .size { display:flex; flex-direction:column; align-items:center; gap:11px; }
+    .size span { font-family:"SFMono-Regular",monospace; font-size:10px; color:var(--muted); }
+    .small-note { margin:16px 0 0; color:var(--muted); font-size:12px; line-height:1.8; }
+    .native { border:1px solid var(--line); background:var(--surface); border-radius:8px; overflow:hidden; }
+    .source-row { display:flex; gap:12px; align-items:center; min-height:43px; padding:10px 15px; font-size:14px; }
+    .source-row .mark { width:22px; height:22px; }
+    .source-row.selected { background:#0965cd; color:#fff; }
+    .source-row:not(.selected) { color:var(--muted); }
+    .native-menu { display:flex; justify-content:space-between; gap:12px; padding:11px 15px; border-top:1px solid var(--line); background:var(--paper); font-size:12px; }
+    .native-menu .menu-item { display:flex; align-items:center; gap:8px; }
+    .native-menu .mark { width:18px; height:18px; }
+    footer { display:flex; justify-content:space-between; align-items:center; gap:20px; padding-top:24px; margin-top:27px; border-top:1px solid var(--line); }
+    footer p { margin:0; font-size:11px; color:var(--muted); }
+    .downloads { display:flex; gap:18px; }
+    .downloads a { color:var(--ink); font-size:12px; text-underline-offset:4px; }
+    @media (max-width:720px) { main { padding:24px 20px; } header { align-items:flex-start; } .controls { flex-direction:column; } .hero { grid-template-columns:1fr; } .artboard { min-height:310px; } .details { grid-template-columns:1fr; gap:28px; } .summary,footer { align-items:flex-start; flex-direction:column; gap:12px; } .summary .spec { white-space:normal; } .sizes { justify-content:space-between; gap:12px; } }
+    @media (prefers-reduced-motion:no-preference) { button { transition:background .15s; } }
+  </style>
+</head>
+<body data-theme="light" data-mono="false">
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
+    <defs>
+      <symbol id="qiyan-mark" viewBox="0 0 64 64">
+        <path fill-rule="evenodd" d="M29 6a23 23 0 1 0 0 46 23 23 0 0 0 0-46Zm0 8a15 15 0 1 1 0 30 15 15 0 0 1 0-30Z"></path>
+        <path d="M39.2 39.2a4 4 0 0 1 5.6 0l12 12a4 4 0 0 1-5.6 5.6l-12-12a4 4 0 0 1 0-5.6Z"></path>
+        <path d="m20 29 6 2 2-6c1.2-4 5.7-5.2 8-2l3 2-4 2c0 6.3-3.4 11-9 10-3.1-.6-5-3.7-6-8Z"></path>
+      </symbol>
+    </defs>
+  </svg>
+  <main>
+    <header>
+      <div><p class="eyebrow">QIYAN / IDENTITY 01</p><h1>栖鸟 Q · 标志设计</h1></div>
+      <div class="controls">
+        <button type="button" id="mono-toggle" aria-pressed="false">单色预览</button>
+        <button type="button" id="theme-toggle" aria-pressed="false">深色页面</button>
+      </div>
+    </header>
+    <section class="hero" aria-label="标志的浅色与深色应用" data-screen-label="栖鸟 Q">
+      <div class="artboard day"><span class="caption">01 / 青绿 · 品牌版</span><svg class="mark" role="img" aria-label="栖言青绿色标志"><use href="#qiyan-mark"></use></svg><div class="wordmark"><strong>栖言</strong><span lang="en">QIYAN</span></div></div>
+      <div class="artboard night"><span class="caption">02 / 留白 · 反白版</span><svg class="mark" role="img" aria-label="栖言反白标志"><use href="#qiyan-mark"></use></svg><div class="wordmark"><strong>栖言</strong><span lang="en">QIYAN</span></div></div>
+    </section>
+    <section class="summary" aria-label="设计说明"><p>以 Q 为外形，一只小鸟栖于环内。<br>不依赖汉字、渐变或细线，缩小后仍保留完整轮廓。</p><p class="spec">64 × 64 矢量网格 · 青绿 #24665A · 原生图标使用 16pt 模板 PDF</p></section>
+    <section class="details" aria-label="小尺寸和系统场景预览">
+      <div>
+        <h2>实际尺寸 · 以 100% 浏览器缩放查看</h2>
+        <div class="sizes">
+          <div class="size"><svg class="mark" width="16" height="16" role="img" aria-label="16 像素标志"><use href="#qiyan-mark"></use></svg><span>16 px</span></div>
+          <div class="size"><svg class="mark" width="18" height="18" role="img" aria-label="18 像素标志"><use href="#qiyan-mark"></use></svg><span>18 px</span></div>
+          <div class="size"><svg class="mark" width="24" height="24" role="img" aria-label="24 像素标志"><use href="#qiyan-mark"></use></svg><span>24 px</span></div>
+          <div class="size"><svg class="mark" width="32" height="32" role="img" aria-label="32 像素标志"><use href="#qiyan-mark"></use></svg><span>32 px</span></div>
+          <div class="size"><svg class="mark" width="48" height="48" role="img" aria-label="48 像素标志"><use href="#qiyan-mark"></use></svg><span>48 px</span></div>
+        </div>
+        <p class="small-note">菜单栏保持单色、透明底；输入源的名称使用「栖言输入法」，不再露出内部模式 ID。</p>
+      </div>
+      <div>
+        <h2>输入源列表与菜单栏 · 设计预览</h2>
+        <div class="native">
+          <div class="source-row">简体中文</div>
+          <div class="source-row selected"><svg class="mark" role="img" aria-label="选中状态标志"><use href="#qiyan-mark"></use></svg><span>栖言输入法</span></div>
+          <div class="native-menu"><span>输入源</span><div class="menu-item"><svg class="mark" role="img" aria-label="菜单栏标志"><use href="#qiyan-mark"></use></svg><span>栖言输入法</span></div></div>
+        </div>
+      </div>
+    </section>
+    <footer><p>SVG 为可编辑源文件 · PDF 为 macOS 输入源资源</p><div class="downloads"><a href="qiyan.svg" download="qiyan.svg">品牌 SVG</a><a href="qiyan-template.svg" download="qiyan-template.svg">单色 SVG</a><a href="qiyan.pdf" download="qiyan.pdf">系统 PDF</a></div></footer>
+  </main>
+  <script>
+    for (const [id, key] of [["theme-toggle", "theme"], ["mono-toggle", "mono"]]) {
+      const button = document.getElementById(id);
+      button.addEventListener("click", () => {
+        const pressed = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(pressed));
+        document.body.dataset[key] = key === "theme" ? (pressed ? "dark" : "light") : String(pressed);
+        button.textContent = key === "theme" ? (pressed ? "浅色页面" : "深色页面") : (pressed ? "品牌预览" : "单色预览");
+      });
+    }
+  </script>
+</body>
+</html>
