@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use qiyan_core::{Session, SessionConfig};
+use qiyan_core::{InputMode, Session, SessionConfig};
 use qiyan_msime::{MsimeConfig, MsimeRuntime, MsimeSession};
 
 use crate::controller::QiyanInputController;
@@ -20,6 +20,7 @@ thread_local! {
 pub struct Host {
     runtime: Option<MsimeRuntime>,
     epoch: u64,
+    mode: InputMode,
     /// The controller the candidate panel belongs to. IMKServer keeps it alive
     /// while it is activated; it is cleared on deactivation.
     active: Option<*const QiyanInputController>,
@@ -32,6 +33,7 @@ impl Host {
         Self {
             runtime: None,
             epoch: 0,
+            mode: InputMode::Chinese,
             active: None,
             failure: None,
         }
@@ -49,15 +51,32 @@ impl Host {
         let runtime = self.runtime.as_ref().expect("prepared above");
         let engine = runtime.session().map_err(|error| error.to_string())?;
         self.epoch += 1;
-        Ok(Session::new(engine, self.epoch, SessionConfig::default()))
+        let mut session = Session::new(engine, self.epoch, SessionConfig::default());
+        session.set_mode(self.mode);
+        self.failure = None;
+        Ok(session)
     }
 
     pub fn set_active(&mut self, controller: *const QiyanInputController) {
         self.active = Some(controller);
     }
 
-    pub fn clear_active(&mut self) {
-        self.active = None;
+    pub fn mode(&self) -> InputMode {
+        self.mode
+    }
+
+    pub fn set_mode(&mut self, mode: InputMode) {
+        self.mode = mode;
+    }
+
+    pub fn is_active(&self, controller: *const QiyanInputController) -> bool {
+        self.active == Some(controller)
+    }
+
+    pub fn clear_active(&mut self, controller: *const QiyanInputController) {
+        if self.active == Some(controller) {
+            self.active = None;
+        }
     }
 
     /// The controller that owns the panel, while it is activated.
@@ -95,4 +114,21 @@ fn user_root() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     home.join("Library/Application Support/app.qiyan.ime")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_controller_cannot_clear_another_controllers_focus() {
+        let mut host = Host::new();
+        let active: *const QiyanInputController =
+            std::ptr::NonNull::<QiyanInputController>::dangling().as_ptr();
+        host.set_active(active);
+        host.clear_active(std::ptr::null());
+        assert_eq!(host.active, Some(active));
+        host.clear_active(active);
+        assert_eq!(host.active, None);
+    }
 }

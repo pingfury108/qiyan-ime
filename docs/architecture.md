@@ -30,12 +30,29 @@ qiyan-core → qiyan-msime → msime-engine
 
 ## 候选面板
 
-- 用 `NSPanel`，`Borderless | NonactivatingPanel`，`PopUpMenu` 层级，透明背景，无焦点能力。
-- NSH 的嵌入视图**必须在可见窗口里才会挂载**：面板按光标位置创建 → `orderFrontRegardless` →
-  `load(root)`，随后再发送首条快照。
+- 用 `NSPanel` 子类，`Borderless | NonactivatingPanel`，`PopUpMenu` 层级，明确禁止成为 key/main window。
+- 宿主启动时准备一份隐藏的进程级共享面板，和 `qiyan_ui` 的单通道一致；不能为每个控制器创建
+  不同表面，否则最后挂载的表面会夺走较早表面的更新。首次组字先发快照再显示窗口，避免空白闪现。
+- NSH 根元素和原生内容容器共用 10pt 圆角，候选项保留 6pt；嵌入视图显式透明，容器裁剪子层。
+  原生离屏像素测试与实际预览截图都验证四角透明，不是圆边框外仍铺着方形白底。
 - 尺寸按候选文字估算（CJK 按整字宽、ASCII 按 0.62 倍字号），横排单行，高度固定。
-- 光标位置来自客户端的 `firstRectForCharacterRange:actualRange:`；取不到时退回鼠标位置。
+- 优先通过 IMK `attributesForCharacterIndex:lineHeightRectangle:` 的 inline 索引 0 取光标；
+  必要时使用 `selectedRange` 的合法位置调用 `firstRectForCharacterRange:actualRange:`，
+  不发送客户端未支持的可选方法，不用 NSNotFound 作为字符位置。
 - 下方空间不足时翻到光标上方，并夹在屏幕可视区域内。
+
+## IMK 输入与语言状态
+
+- 控制器直接接收 `handleEvent:client:`，不混用 keybinding/text 回调，不设置空的事件代理类。
+- 事件掩码包含按键、修饰键变更、鼠标按下和滚轮。Shift 只有无其他键/鼠标参与的按下释放
+  才产生 `ToggleMode`；鼠标事件先确认当前候选再透传，滚轮只取消 Shift 单键判断。
+- `Session::InputMode` 拥有中英状态：中文交给引擎，英文透传，切换时提交待完成拼写原文。
+  宿主进程记忆用户语言选择，新客户端不复用旧组字；旧控制器不能清掉另一控制器的焦点。
+- 激活与首次按键都可准备会话。客户端文本效果先整批检查所需方法，Objective-C 回调时不持有
+  RefCell 借用；无候选时只隐藏面板，不再无条件查询客户端光标。
+- Native 菜单显示中文/英文勾选，保持现有品牌图标与系统源 ID 不变；没有额外托盘 UI。
+- 生命周期诊断通过 NSLog 进入统一日志，仅记录阶段、模式、计数和初始化错误，不记录输入内容。
+  原生管线测试不启动 IMK 连接或真实候选窗口，也不向应用发送合成按键。
 
 ## 事件桥
 
@@ -80,8 +97,10 @@ qiyan-core → qiyan-msime → msime-engine
 
 ## 已知缺口
 
-- build 5 的系统安装、登记与图标已通过用户实机验收；实际打字仍直接输出英文，
-  IMK 宿主启动、会话激活与按键处理链路待排查，中英文状态切换尚未实现。
+- build 5 的系统安装、登记与图标已通过用户实机验收；build 6 输入管线与中英状态已实现，
+  合成原生事件/模拟客户端测试通过，但真实 IMK 自动启动、应用打字和菜单操作仍待实机验收。
 - 维护（词库更新、重置学习）需要独占租约与「等待空闲」协调，尚未实现。
 - `page_size` 变更会取消当前组字（避免旧布局行号错位），配置 UI 尚未接入。
 - 候选宽度为估算值；后续可改用 CoreText 测量。
+- build 7 的共享候选面板、组合期占位显示与真正透明圆角已通过回归和原生预览验证；
+  真实客户端组合输入时的持续显示仍待更新后实机验收。

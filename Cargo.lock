@@ -3320,11 +3320,13 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-input-method-kit",
+ "objc2-quartz-core",
  "qiyan-core",
  "qiyan-msime",
  "qiyan-ui",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

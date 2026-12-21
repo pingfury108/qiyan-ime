@@ -6,7 +6,6 @@ pub fn connection_name() -> String {
     format!("{BUNDLE_IDENTIFIER}_Connection")
 }
 pub const CONTROLLER_CLASS: &str = "QiyanInputController";
-pub const DELEGATE_CLASS: &str = "QiyanInputServerDelegate";
 pub const BUNDLE_NAME: &str = "Qiyan.app";
 pub const DISPLAY_NAME: &str = "栖言输入法";
 pub const INPUT_SOURCE_ICON_FILE: &str = "QiyanInputSourceTemplate.pdf";

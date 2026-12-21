@@ -41,8 +41,6 @@
 	<string>@@CONNECTION_NAME@@</string>
 	<key>InputMethodServerControllerClass</key>
 	<string>@@CONTROLLER_CLASS@@</string>
-	<key>InputMethodServerDelegateClass</key>
-	<string>@@DELEGATE_CLASS@@</string>
 	<key>tsInputMethodIconFileKey</key>
 	<string>@@INPUT_SOURCE_ICON_FILE@@</string>
 	<key>tsInputMethodCharacterRepertoireKey</key>

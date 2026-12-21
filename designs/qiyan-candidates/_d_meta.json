@@ -1,0 +1,22 @@
+{
+  "type": "design",
+  "title": "栖言候选栏 · 原生圆角验证",
+  "prompt": "候选栏外框 10pt、候选项 6pt；保持现有颜色、字号和布局，使用真正透明的原生圆角。",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "候选栏原生圆角": {
+      "versions": [
+        {
+          "path": "preview.html",
+          "createdAt": "2026-12-21T11:17:02Z",
+          "status": "needs-review",
+          "subtitle": "内嵌 Rust/NSH 原生预览截图；不是实际 IMK 输入验收",
+          "viewport": { "width": 960, "height": 560 }
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-12-21T11:17:02Z",
+  "updatedAt": "2026-12-21T11:17:02Z"
+}

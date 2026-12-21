@@ -1,34 +1,31 @@
-//! The InputMethodKit controller: one per text client.
-//!
-//! It forwards key events to the session, applies the ordered effects to the
-//! client, and publishes the candidate snapshot to the NSH surface. It keeps no
-//! composition state of its own.
+//! One IMK controller per text client. All input uses handleEvent:client:;
+//! composition, paging and language state belong to the shared Rust session.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::AnyObject;
-use objc2::runtime::Bool;
-use objc2::runtime::NSObjectProtocol;
+use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
 use objc2::{define_class, msg_send, ClassType, DefinedClass, MainThreadMarker};
-use objc2_app_kit::NSEvent;
-use objc2_input_method_kit::IMKServer;
+use objc2_app_kit::{NSEvent, NSEventMask, NSMenu};
+use objc2_foundation::{NSDictionary, NSString};
+use objc2_input_method_kit::{kIMKCommandClientName, IMKServer};
 
-use qiyan_core::{CandidateStamp, Effect, Key, Outcome, Session};
+use qiyan_core::{CandidateStamp, InputMode, Key, Outcome, Session};
 use qiyan_msime::MsimeSession;
 use qiyan_ui::{CandidateItem, CandidateView};
 
-use crate::keys;
-use crate::panel::CandidatePanel;
-use crate::state;
-use crate::text_client;
+use crate::{panel, state};
+use qiyan_macos::{diagnostics, input_menu, keys, text_client};
 
 #[derive(Default)]
 pub struct Ivars {
     session: RefCell<Option<Session<MsimeSession>>>,
     client: RefCell<Option<Retained<AnyObject>>>,
-    panel: RefCell<Option<Rc<CandidatePanel>>>,
+    mapper: RefCell<keys::EventMapper>,
+    failed: Cell<bool>,
+    client_failed: Cell<bool>,
+    events: Cell<u64>,
+    handled: Cell<u64>,
 }
 
 define_class!(
@@ -42,195 +39,321 @@ define_class!(
 
     impl QiyanInputController {
         #[unsafe(method_id(initWithServer:delegate:client:))]
-        fn init(
-            this: Allocated<Self>,
-            server: Option<&IMKServer>,
-            delegate: Option<&AnyObject>,
-            client: Option<&AnyObject>,
-        ) -> Option<Retained<Self>> {
+        fn init(this: Allocated<Self>, server: Option<&IMKServer>, delegate: Option<&AnyObject>, client: Option<&AnyObject>) -> Option<Retained<Self>> {
             let this = this.set_ivars(Ivars::default());
-            // SAFETY: the superclass initializer is the designated one, called
-            // with the allocated instance whose ivars are initialized.
+            // SAFETY: designated superclass initializer, with initialized ivars.
             let this: Option<Retained<Self>> = unsafe {
-                msg_send![
-                    super(this),
-                    initWithServer: server,
-                    delegate: delegate,
-                    client: client
-                ]
+                msg_send![super(this), initWithServer: server, delegate: delegate, client: client]
             };
-            match this {
-                Some(this) => {
-                    if let Some(client) = client {
-                        // SAFETY: the client outlives the session it belongs
-                        // to; the reference is used only while the controller
-                        // is activated.
-                        let client = unsafe {
-                            Retained::retain(client as *const AnyObject as *mut AnyObject)
-                        };
-                        *this.ivars().client.borrow_mut() = client;
-                    }
-                    Some(this)
-                }
-                None => None,
+            if let Some(this) = &this {
+                this.remember_client(client);
+                diagnostics::lifecycle("controller_initialized");
             }
+            this
         }
 
         #[unsafe(method(activateServer:))]
         fn activate_server(&self, sender: Option<&AnyObject>) {
-            if let Some(client) = sender {
-                // SAFETY: see `init`.
-                let client =
-                    unsafe { Retained::retain(client as *const AnyObject as *mut AnyObject) };
-                *self.ivars().client.borrow_mut() = client;
-            }
-            let session = state::with_host(|host| host.session());
-            match session {
-                Ok(session) => {
-                    *self.ivars().session.borrow_mut() = Some(session);
-                }
-                Err(error) => {
-                    log::error!("no input session: {error}");
-                    *self.ivars().session.borrow_mut() = None;
-                    state::with_host(|host| host.failure = Some(error));
-                }
-            }
-            state::with_host(|host| host.set_active(self as *const Self));
+            self.remember_client(sender);
+            self.ivars().mapper.borrow_mut().reset();
+            self.ivars().failed.set(false);
+            self.ivars().client_failed.set(false);
+            self.claim_active();
+            diagnostics::lifecycle("controller_activated");
+            if self.mode() == InputMode::Chinese { self.ensure_session(); }
         }
 
         #[unsafe(method(deactivateServer:))]
         fn deactivate_server(&self, _sender: Option<&AnyObject>) {
             self.finish();
-            state::with_host(|host| host.clear_active());
+            state::with_host(|host| host.clear_active(self as *const Self));
         }
 
         #[unsafe(method(inputControllerWillClose))]
         fn will_close(&self) {
             self.finish();
-            state::with_host(|host| host.clear_active());
+            state::with_host(|host| host.clear_active(self as *const Self));
+        }
+
+        #[unsafe(method(recognizedEvents:))]
+        fn recognized_events(&self, _sender: Option<&AnyObject>) -> usize {
+            (NSEventMask::KeyDown | NSEventMask::FlagsChanged | NSEventMask::LeftMouseDown
+                | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown | NSEventMask::ScrollWheel).bits() as usize
         }
 
         #[unsafe(method(handleEvent:client:))]
         fn handle_event(&self, event: Option<&NSEvent>, sender: Option<&AnyObject>) -> Bool {
-            let (Some(event), Some(client)) = (event, sender) else {
-                return Bool::NO;
+            let Some(event) = event else { return Bool::NO; };
+            let count = self.ivars().events.get() + 1;
+            self.ivars().events.set(count);
+            if count == 1 { diagnostics::lifecycle("first_event_received"); }
+            self.remember_client(sender);
+            let client = self.ivars().client.borrow().clone();
+            let key = self.ivars().mapper.borrow_mut().action(event);
+            let handled = if keys::is_mouse_down(event) {
+                self.commit_client(client.as_deref());
+                false
+            } else if key == Some(Key::ToggleMode) {
+                self.change_mode(self.mode().toggled(), client.as_deref());
+                true
+            } else if let (Some(key), Some(client)) = (key, client.as_deref()) {
+                self.input(key, client)
+            } else {
+                false
             };
-            let Some(key) = keys::action(event) else {
-                return Bool::NO;
-            };
-            Bool::new(self.input(key, client))
-        }
-
-        #[unsafe(method(inputText:client:))]
-        fn input_text(
-            &self,
-            text: Option<&objc2_foundation::NSString>,
-            client: Option<&AnyObject>,
-        ) -> Bool {
-            let (Some(text), Some(client)) = (text, client) else {
-                return Bool::NO;
-            };
-            let mut handled = false;
-            for ch in text.to_string().chars() {
-                if ch.is_ascii() {
-                    handled |= self.input(
-                        Key::Character {
-                            ch: ch.to_ascii_lowercase(),
-                            modifiers: qiyan_core::Modifiers::default(),
-                        },
-                        client,
-                    );
-                }
-            }
+            if handled { self.ivars().handled.set(self.ivars().handled.get() + 1); }
             Bool::new(handled)
         }
 
-        #[unsafe(method(didCommandBySelector:client:))]
-        fn did_command(
-            &self,
-            _selector: Option<objc2::runtime::Sel>,
-            _client: Option<&AnyObject>,
-        ) -> Bool {
-            Bool::NO
+        #[unsafe(method(commitComposition:))]
+        fn commit_composition(&self, sender: Option<&AnyObject>) { self.commit_client(sender); }
+
+        #[unsafe(method_id(menu))]
+        fn input_menu(&self) -> Option<Retained<NSMenu>> { input_menu::for_mode(self.mode()) }
+
+        #[unsafe(method(selectChinese:))]
+        fn select_chinese(&self, info: Option<&NSDictionary<NSString, AnyObject>>) {
+            let client = self.command_client(info);
+            self.change_mode(InputMode::Chinese, client.as_deref());
         }
 
-        #[unsafe(method(commitComposition:))]
-        fn commit_composition(&self, sender: Option<&AnyObject>) {
-            let client = sender
-                .and_then(|client| unsafe {
-                    Retained::retain(client as *const AnyObject as *mut AnyObject)
-                })
-                .or_else(|| self.ivars().client.borrow().clone());
-            let Some(client) = client else {
-                return;
-            };
-            let outcome = {
-                let mut guard = self.ivars().session.borrow_mut();
-                guard.as_mut().map(|session| session.handle(Key::Enter))
-            };
-            if let Some(outcome) = outcome.filter(|outcome| outcome.handled) {
-                self.apply(&client, outcome);
-            }
+        #[unsafe(method(selectEnglish:))]
+        fn select_english(&self, info: Option<&NSDictionary<NSString, AnyObject>>) {
+            let client = self.command_client(info);
+            self.change_mode(InputMode::English, client.as_deref());
         }
     }
 );
 
 impl QiyanInputController {
-    /// Called from the candidate surface, on the main thread, with the row and
-    /// the stamp of the snapshot it was rendered from.
+    fn claim_active(&self) {
+        let changed = state::with_host(|host| {
+            let changed = !host.is_active(self as *const Self);
+            host.set_active(self as *const Self);
+            changed
+        });
+        if changed {
+            if let Some(panel) = panel::current() {
+                panel.send(&CandidateView::default());
+                panel.hide();
+            }
+        }
+    }
+
+    fn mode(&self) -> InputMode {
+        state::with_host(|host| host.mode())
+    }
+
+    fn commit_client(&self, sender: Option<&AnyObject>) {
+        self.remember_client(sender);
+        let client = self.ivars().client.borrow().clone();
+        let Some(client) = client else {
+            return;
+        };
+        let outcome = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .map(Session::commit);
+        if let Some(outcome) = outcome.filter(|outcome| outcome.handled) {
+            self.apply(&client, outcome);
+        }
+    }
+
+    fn remember_client(&self, client: Option<&AnyObject>) {
+        if let Some(client) = client {
+            // SAFETY: the callback supplies a live IMK client; retain it for
+            // composition effects/candidate clicks until this session ends.
+            let client = unsafe { Retained::retain(client as *const AnyObject as *mut AnyObject) };
+            // Drop the old proxy outside a RefCell borrow: Objective-C release
+            // can synchronously re-enter an IMK lifecycle callback.
+            drop(self.ivars().client.replace(client));
+        }
+    }
+
+    fn command_client(
+        &self,
+        info: Option<&NSDictionary<NSString, AnyObject>>,
+    ) -> Option<Retained<AnyObject>> {
+        info.and_then(|info| unsafe { msg_send![info, objectForKey: kIMKCommandClientName] })
+            .or_else(|| self.ivars().client.borrow().clone())
+    }
+
+    fn ensure_session(&self) -> bool {
+        if self.ivars().session.borrow().is_some() {
+            return true;
+        }
+        if self.ivars().failed.get() {
+            return false;
+        }
+        match state::with_host(|host| host.session()) {
+            Ok(session) => {
+                *self.ivars().session.borrow_mut() = Some(session);
+                diagnostics::lifecycle("session_ready");
+                true
+            }
+            Err(error) => {
+                self.ivars().failed.set(true);
+                diagnostics::lifecycle(&format!("session_failed: {error}"));
+                state::with_host(|host| host.failure = Some(error));
+                false
+            }
+        }
+    }
+
+    fn change_mode(&self, mode: InputMode, client: Option<&AnyObject>) {
+        let outcome = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .map(|session| session.set_mode(mode));
+        state::with_host(|host| host.set_mode(mode));
+        self.ivars().failed.set(false);
+        self.ivars().client_failed.set(false);
+        if let (Some(client), Some(outcome)) = (client, outcome.filter(|outcome| outcome.handled)) {
+            self.apply(client, outcome);
+        }
+        diagnostics::lifecycle(&format!("mode={}", mode.label()));
+    }
+
     pub fn select_from_panel(&self, row: usize, stamp: qiyan_ui::StampView) {
         let stamp = CandidateStamp {
             session: stamp.session,
             revision: stamp.revision,
             page: stamp.page,
         };
-        let outcome = {
-            let mut guard = self.ivars().session.borrow_mut();
-            match guard.as_mut() {
-                Some(session) => session.select_stamped(stamp, row),
-                None => return,
-            }
-        };
-        if outcome.stale {
-            log::debug!("ignored a click on a stale snapshot");
-            return;
-        }
+        let outcome = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .map(|session| session.select_stamped(stamp, row));
         let client = self.ivars().client.borrow().clone();
-        if let Some(client) = client {
+        if let (Some(outcome), Some(client)) = (
+            outcome.filter(|outcome| outcome.handled && !outcome.stale),
+            client,
+        ) {
             self.apply(&client, outcome);
         }
     }
 
     fn input(&self, key: Key, client: &AnyObject) -> bool {
-        let outcome = {
-            let mut guard = self.ivars().session.borrow_mut();
-            let Some(session) = guard.as_mut() else {
+        self.claim_active();
+        if self.ivars().client_failed.get() {
+            return false;
+        }
+        let mode = self.mode();
+        let sync = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .filter(|session| session.mode() != mode)
+            .map(|session| session.set_mode(mode));
+        if let Some(outcome) = sync {
+            if !self.apply(client, outcome) {
                 return false;
-            };
-            session.handle(key)
-        };
+            }
+        }
+        if mode == InputMode::English {
+            return false;
+        }
+        // Activation can be delayed by IMK; the first real key may initialize
+        // the session too. A failure is reported once rather than retried per key.
+        if !self.ensure_session() {
+            return false;
+        }
+        let outcome = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .expect("prepared session")
+            .handle(key);
         if !outcome.handled {
             return false;
         }
-        self.apply(client, outcome);
+        self.apply(client, outcome)
+    }
+
+    fn apply(&self, client: &AnyObject, outcome: Outcome) -> bool {
+        if !text_client::apply(client, &outcome.effects) {
+            if !self.ivars().client_failed.replace(true) {
+                diagnostics::lifecycle("client_does_not_support_text_effects");
+            }
+            if let Some(session) = self.ivars().session.borrow_mut().as_mut() {
+                session.invalidate();
+            }
+            self.publish(None, client);
+            return false;
+        }
+        // None can mean an unchanged view (e.g. paging at a boundary), not
+        // necessarily the end of composition.
+        let snapshot = outcome.snapshot.or_else(|| {
+            self.ivars()
+                .session
+                .borrow()
+                .as_ref()
+                .and_then(Session::snapshot)
+        });
+        self.publish(snapshot, client);
         true
     }
 
-    /// Apply the effects in order, then redraw the candidates.
-    fn apply(&self, client: &AnyObject, outcome: Outcome) {
-        for effect in &outcome.effects {
-            match effect {
-                Effect::SetMarked(text) => text_client::set_marked_text(client, text),
-                Effect::ClearMarked => text_client::clear_marked_text(client),
-                Effect::Insert(text) => text_client::insert_text(client, text),
-            }
+    fn publish(&self, snapshot: Option<qiyan_core::CandidateSnapshot>, client: &AnyObject) {
+        if !state::with_host(|host| host.is_active(self as *const Self)) {
+            return;
         }
-        self.publish(outcome.snapshot, client);
+        let view = candidate_view(snapshot);
+        let existing = panel::current();
+        if !view.show {
+            if let Some(panel) = existing {
+                panel.send(&view);
+                panel.hide();
+            }
+            return;
+        }
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let caret = text_client::caret_rect(client);
+        panel::open(mtm, caret, &view);
     }
 
-    fn publish(&self, snapshot: Option<qiyan_core::CandidateSnapshot>, client: &AnyObject) {
-        let view = match snapshot {
-            Some(snapshot) if !snapshot.candidates.is_empty() => CandidateView {
+    fn finish(&self) {
+        let outcome = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .as_mut()
+            .map(Session::invalidate);
+        let client = self.ivars().client.borrow().clone();
+        if let (Some(outcome), Some(client)) = (outcome, client) {
+            text_client::apply(&client, &outcome.effects);
+        }
+        *self.ivars().session.borrow_mut() = None;
+        drop(self.ivars().client.replace(None));
+        self.ivars().mapper.borrow_mut().reset();
+        if state::with_host(|host| host.is_active(self as *const Self)) {
+            if let Some(panel) = panel::current() {
+                panel.send(&CandidateView::default());
+                panel.hide();
+            }
+        }
+        diagnostics::lifecycle(&format!(
+            "session_closed events={} handled={}",
+            self.ivars().events.get(),
+            self.ivars().handled.get()
+        ));
+    }
+}
+
+fn candidate_view(snapshot: Option<qiyan_core::CandidateSnapshot>) -> CandidateView {
+    match snapshot {
+        Some(snapshot) if !snapshot.preedit.is_empty() || !snapshot.candidates.is_empty() => {
+            CandidateView {
                 preedit: snapshot.preedit,
                 page: snapshot.page,
                 page_count: snapshot.page_count,
@@ -252,74 +375,40 @@ impl QiyanInputController {
                     revision: snapshot.stamp.revision,
                     page: snapshot.stamp.page,
                 },
-            },
-            _ => CandidateView::default(),
-        };
-
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let caret = text_client::caret_rect(client);
-        let existing = self.ivars().panel.borrow().clone();
-        match existing {
-            Some(panel) => {
-                panel.send(&view);
-                if view.show {
-                    panel.show(mtm, caret, &view);
-                } else {
-                    panel.hide();
-                }
-            }
-            None if view.show => {
-                // The first snapshot brings the panel into being at the caret;
-                // creating it later would flash a window at the origin.
-                let panel = crate::panel::open(mtm, caret, &view);
-                panel.send(&view);
-                *self.ivars().panel.borrow_mut() = Some(panel);
-            }
-            None => {}
-        }
-    }
-
-    /// Drop the composition and hide the panel without touching the session.
-    fn finish(&self) {
-        let outcome = {
-            let mut guard = self.ivars().session.borrow_mut();
-            guard.as_mut().map(|session| session.invalidate())
-        };
-        if let Some(outcome) = outcome {
-            let client = self.ivars().client.borrow().clone();
-            if let Some(client) = client {
-                for effect in &outcome.effects {
-                    match effect {
-                        Effect::ClearMarked => text_client::clear_marked_text(&client),
-                        Effect::SetMarked(text) => text_client::set_marked_text(&client, text),
-                        Effect::Insert(text) => text_client::insert_text(&client, text),
-                    }
-                }
             }
         }
-        *self.ivars().session.borrow_mut() = None;
-        *self.ivars().client.borrow_mut() = None;
-        if let Some(panel) = self.ivars().panel.borrow().clone() {
-            panel.hide();
-        }
+        _ => CandidateView::default(),
     }
 }
 
-// `InputMethodServerDelegateClass`: IMK instantiates this with plain `init`, so
-// it carries no state and implements nothing optional.
-define_class!(
-    // SAFETY: the superclass has no additional requirements.
-    #[unsafe(super(objc2::runtime::NSObject))]
-    #[name = "QiyanInputServerDelegate"]
-    pub struct QiyanInputServerDelegate;
-
-    unsafe impl NSObjectProtocol for QiyanInputServerDelegate {}
-);
-
-/// Make the classes exist before `IMKServer` looks them up in `Info.plist`.
 pub fn register() {
     let _ = QiyanInputController::class();
-    let _ = QiyanInputServerDelegate::class();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_composing_snapshot_without_rows_is_not_hidden() {
+        let snapshot = qiyan_core::CandidateSnapshot {
+            stamp: CandidateStamp {
+                session: 1,
+                revision: 1,
+                page: 0,
+            },
+            preedit: "n".to_owned(),
+            page: 0,
+            page_count: 1,
+            page_size: 6,
+            candidates: vec![],
+            highlighted: None,
+            total: 0,
+        };
+        let view = candidate_view(Some(snapshot));
+        assert!(view.show);
+        assert_eq!(view.preedit, "n");
+        assert!(view.items.is_empty());
+        assert!(!candidate_view(None).show);
+    }
 }

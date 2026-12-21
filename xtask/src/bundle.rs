@@ -7,8 +7,7 @@ use std::process::{Command, Output};
 use plist::Value;
 use qiyan_core::product::{
     connection_name, valid_input_method_identifier, BUNDLE_IDENTIFIER, BUNDLE_NAME,
-    CONTROLLER_CLASS, DELEGATE_CLASS, DISPLAY_NAME, EXECUTABLE, INPUT_MODE_IDENTIFIER,
-    INPUT_SOURCE_ICON_FILE,
+    CONTROLLER_CLASS, DISPLAY_NAME, EXECUTABLE, INPUT_MODE_IDENTIFIER, INPUT_SOURCE_ICON_FILE,
 };
 
 pub const DICT_FILES: [&str; 5] = [
@@ -46,11 +45,10 @@ fn render_template(template: &str, display_name: &str) -> Result<String, String>
         ("@@INPUT_MODE_IDENTIFIER@@", INPUT_MODE_IDENTIFIER),
         ("@@CONNECTION_NAME@@", connection.as_str()),
         ("@@CONTROLLER_CLASS@@", CONTROLLER_CLASS),
-        ("@@DELEGATE_CLASS@@", DELEGATE_CLASS),
         ("@@DISPLAY_NAME@@", display_name),
         ("@@INPUT_SOURCE_ICON_FILE@@", INPUT_SOURCE_ICON_FILE),
         ("@@VERSION@@", env!("CARGO_PKG_VERSION")),
-        ("@@BUILD@@", "5"),
+        ("@@BUILD@@", "7"),
     ] {
         rendered = rendered.replace(token, value);
     }
@@ -105,11 +103,19 @@ pub fn validate_metadata(value: &Value) -> Result<(), String> {
         ("CFBundleExecutable", EXECUTABLE),
         ("InputMethodConnectionName", connection.as_str()),
         ("InputMethodServerControllerClass", CONTROLLER_CLASS),
-        ("InputMethodServerDelegateClass", DELEGATE_CLASS),
         ("TISIntendedLanguage", "zh-Hans"),
         ("tsInputMethodIconFileKey", INPUT_SOURCE_ICON_FILE),
     ] {
         expect_string(value, key, expected)?;
+    }
+    if value
+        .as_dictionary()
+        .is_some_and(|dict| dict.contains_key("InputMethodServerDelegateClass"))
+    {
+        return Err(
+            "the controller handles events directly; an extra delegate would divert IMK callbacks"
+                .to_owned(),
+        );
     }
     if !enabled_flag(get(value, "LSBackgroundOnly")?) {
         return Err("the input method must be a background-only app".to_owned());
@@ -418,6 +424,20 @@ mod tests {
         let png = Path::new(INPUT_SOURCE_ICON_FILE).with_extension("png");
         std::fs::write(directory.path().join(png), b"png").unwrap();
         assert!(validate_icon_resources(directory.path()).is_err());
+    }
+
+    #[test]
+    fn the_direct_controller_cannot_be_paired_with_an_empty_event_delegate() {
+        let mut data = metadata();
+        assert!(!data
+            .as_dictionary()
+            .unwrap()
+            .contains_key("InputMethodServerDelegateClass"));
+        data.as_dictionary_mut().unwrap().insert(
+            "InputMethodServerDelegateClass".to_owned(),
+            Value::String("QiyanInputServerDelegate".to_owned()),
+        );
+        assert!(validate_metadata(&data).is_err());
     }
 
     #[test]

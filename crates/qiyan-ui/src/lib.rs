@@ -12,6 +12,9 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
+pub const PANEL_CORNER_RADIUS: f32 = 10.0;
+pub const ROW_CORNER_RADIUS: f32 = 6.0;
+
 /// Stamp of the snapshot a click refers to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StampView {
@@ -115,11 +118,24 @@ pub fn Candidates() -> impl IntoElement {
         .gap_1()
         .px_2()
         .py_1()
-        .rounded(px(8.0))
+        .rounded(px(PANEL_CORNER_RADIUS))
+        .overflow_hidden()
+        .test_id("candidate-panel")
         .bg(move || theme().popover)
         .text_color(move || theme().popover_foreground)
         .border_1()
         .border_color(move || theme().border)
+        .child(when(
+            move || {
+                let view = state.get();
+                view.show && view.items.is_empty() && !view.preedit.is_empty()
+            },
+            move || {
+                text(move || state.get().preedit)
+                    .text_size(px(16.0))
+                    .text_color(move || theme().muted_foreground)
+            },
+        ))
         .child(each(
             move || state.get().items,
             |item| item.index as u64,
@@ -134,7 +150,7 @@ fn row(state: Signal<CandidateView>, item: ReadSignal<CandidateItem>) -> impl In
         .gap_1()
         .px_2()
         .py_1()
-        .rounded(px(6.0))
+        .rounded(px(ROW_CORNER_RADIUS))
         .test_id("candidate-row")
         .bg(move || {
             if state.get().highlighted == Some(item.get().index) {

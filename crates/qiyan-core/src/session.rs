@@ -3,6 +3,7 @@
 
 use crate::engine::{Engine, EngineCommand, EngineOutcome, EngineSnapshot};
 use crate::key::Key;
+use crate::mode::InputMode;
 use crate::snapshot::{CandidateSnapshot, CandidateStamp, SessionId};
 
 /// Session settings that belong to the product, not to the engine.
@@ -75,6 +76,7 @@ pub struct Session<E: Engine> {
     engine: E,
     id: SessionId,
     config: SessionConfig,
+    mode: InputMode,
     page: u32,
     highlighted: usize,
     last_preedit: String,
@@ -89,6 +91,7 @@ impl<E: Engine> Session<E> {
             config: SessionConfig {
                 page_size: config.page_size.max(1),
             },
+            mode: InputMode::Chinese,
             page: 0,
             highlighted: 0,
             last_preedit: String::new(),
@@ -110,6 +113,38 @@ impl<E: Engine> Session<E> {
 
     pub fn config(&self) -> SessionConfig {
         self.config
+    }
+
+    pub fn mode(&self) -> InputMode {
+        self.mode
+    }
+
+    /// A language switch commits pending spelling as raw text, so changing to
+    /// English cannot silently erase what the user has already typed.
+    pub fn set_mode(&mut self, mode: InputMode) -> Outcome {
+        if self.mode == mode {
+            return Outcome::unhandled();
+        }
+        let command = if self.last_preedit.is_empty() {
+            EngineCommand::Cancel
+        } else {
+            EngineCommand::CommitRaw
+        };
+        let engine = self.engine.command(command);
+        let outcome = self.finish(true, engine);
+        self.mode = mode;
+        self.reset_page();
+        self.last_snapshot = None;
+        outcome
+    }
+
+    /// Framework/client requests commit the highlighted candidate, unlike
+    /// Enter, which explicitly commits the typed spelling.
+    pub fn commit(&mut self) -> Outcome {
+        if self.mode == InputMode::English || self.last_preedit.is_empty() {
+            return Outcome::unhandled();
+        }
+        self.handle_space()
     }
 
     /// Change settings. Composition is dropped when the page size changes, so a
@@ -137,6 +172,9 @@ impl<E: Engine> Session<E> {
 
     /// Apply one input action.
     pub fn handle(&mut self, key: Key) -> Outcome {
+        if self.mode == InputMode::English && key != Key::ToggleMode {
+            return Outcome::unhandled();
+        }
         let composing = !self.last_preedit.is_empty();
         let engine = match key {
             Key::Character { ch, modifiers } => {
@@ -167,6 +205,7 @@ impl<E: Engine> Session<E> {
             Key::Digit(digit) => return self.handle_digit(digit),
             Key::PagePrev => return self.turn_page(false),
             Key::PageNext => return self.turn_page(true),
+            Key::ToggleMode => return self.set_mode(self.mode.toggled()),
         };
         if engine.handled && engine.commit.is_none() && !composing && self.last_preedit.is_empty() {
             // An engine that consumes a character without starting composition
@@ -357,6 +396,9 @@ impl<E: Engine> Session<E> {
     }
 
     fn view(&self, engine: &EngineSnapshot) -> Option<CandidateSnapshot> {
+        if self.mode == InputMode::English {
+            return None;
+        }
         if engine.preedit.is_empty() && engine.candidates.is_empty() {
             return None;
         }

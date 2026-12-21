@@ -7,6 +7,8 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use qiyan_ui::{send_view, CandidateItem, CandidateView, StampView};
 
+static SURFACE_TEST: Mutex<()> = Mutex::new(());
+
 fn view() -> CandidateView {
     CandidateView {
         preedit: "nihao".to_owned(),
@@ -37,6 +39,7 @@ fn view() -> CandidateView {
 
 #[test]
 fn renders_a_snapshot_and_reports_a_click() {
+    let _serial = SURFACE_TEST.lock().unwrap();
     let _ = env_logger::builder().is_test(true).try_init();
     let mut app =
         Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).expect("engine");
@@ -58,4 +61,20 @@ fn renders_a_snapshot_and_reports_a_click() {
     assert_eq!(click.row, 1);
     assert_eq!(click.stamp.session, 3);
     assert_eq!(click.stamp.revision, 42);
+}
+
+#[test]
+fn preedit_is_visible_while_candidate_rows_are_not_ready() {
+    let _serial = SURFACE_TEST.lock().unwrap();
+    let mut app = Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).unwrap();
+    send_view(CandidateView {
+        show: true,
+        preedit: "ni\'hao".to_owned(),
+        ..CandidateView::default()
+    });
+    app.wait_for("ni\'hao").unwrap();
+    assert!(!app.screen().matches("id:candidate-row").unwrap());
+    send_view(view());
+    app.wait_for("你好").unwrap();
+    assert!(app.screen().matches("id:candidate-row").unwrap());
 }

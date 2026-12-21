@@ -15,6 +15,7 @@ use qiyan_core::product::{BUNDLE_IDENTIFIER, INPUT_MODE_IDENTIFIER};
 #[link(name = "Carbon", kind = "framework")]
 extern "C" {
     fn TISRegisterInputSource(location: CFURLRef) -> i32;
+    fn TISCopyCurrentKeyboardInputSource() -> CFTypeRef;
     fn TISEnableInputSource(source: CFTypeRef) -> i32;
     fn TISCreateInputSourceList(properties: CFDictionaryRef, include_all: u8) -> CFArrayRef;
     fn TISGetInputSourceProperty(source: CFTypeRef, key: CFStringRef) -> CFTypeRef;
@@ -132,6 +133,30 @@ pub trait Registry {
 
 pub struct NativeRegistry;
 
+/// Read the selected source rather than mistaking enabled sources for selection.
+pub fn current_source() -> Result<InputSource, String> {
+    // SAFETY: Copy returns an owned TIS reference; no selection is changed.
+    unsafe {
+        let source = TISCopyCurrentKeyboardInputSource();
+        if source.is_null() {
+            return Err("no current keyboard input source".to_owned());
+        }
+        let source = CFType::wrap_under_create_rule(source);
+        Ok(describe_source(source.as_CFTypeRef()))
+    }
+}
+
+unsafe fn describe_source(source: CFTypeRef) -> InputSource {
+    InputSource {
+        identifier: string_property(source, kTISPropertyInputSourceID),
+        bundle_identifier: string_property(source, kTISPropertyBundleID),
+        source_type: string_property(source, kTISPropertyInputSourceType),
+        languages: language_property(source),
+        enabled: bool_property(source, kTISPropertyInputSourceIsEnabled),
+        selectable: bool_property(source, kTISPropertyInputSourceIsSelectCapable),
+    }
+}
+
 impl Registry for NativeRegistry {
     fn register(&mut self, bundle: &Path) -> Result<(), String> {
         let url = CFURL::from_path(bundle, true)
@@ -153,14 +178,7 @@ impl Registry for NativeRegistry {
         for item in array.iter() {
             let source = item.as_CFTypeRef();
             unsafe {
-                result.push(InputSource {
-                    identifier: string_property(source, kTISPropertyInputSourceID),
-                    bundle_identifier: string_property(source, kTISPropertyBundleID),
-                    source_type: string_property(source, kTISPropertyInputSourceType),
-                    languages: language_property(source),
-                    enabled: bool_property(source, kTISPropertyInputSourceIsEnabled),
-                    selectable: bool_property(source, kTISPropertyInputSourceIsSelectCapable),
-                });
+                result.push(describe_source(source));
             }
         }
         Ok(result)

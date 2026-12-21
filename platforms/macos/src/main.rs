@@ -6,10 +6,8 @@
 //! `objc2`; no Objective-C sources are involved.
 
 mod controller;
-mod keys;
 mod panel;
 mod state;
-mod text_client;
 
 use objc2::AllocAnyThread;
 use objc2::MainThreadMarker;
@@ -19,16 +17,70 @@ use objc2_foundation::NSString;
 use objc2_input_method_kit::IMKServer;
 
 use qiyan_core::product::{connection_name, BUNDLE_IDENTIFIER};
-use qiyan_macos::registration::{self, NativeRegistry};
+use qiyan_macos::{
+    diagnostics,
+    registration::{self, NativeRegistry},
+};
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
+    if std::env::args().any(|argument| argument == "--check-candidate-sharing") {
+        let mtm = MainThreadMarker::new().expect("main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+        let first = panel::prepare(mtm);
+        let second = panel::prepare(mtm);
+        println!(
+            "{}",
+            serde_json::json!({"same_surface": std::rc::Rc::ptr_eq(&first, &second)})
+        );
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--check-candidate-appearance") {
+        match qiyan_macos::candidate_appearance::inspect() {
+            Ok(report) => println!(
+                "{}",
+                serde_json::to_string(&report).expect("appearance serializes")
+            ),
+            Err(error) => {
+                eprintln!("candidate appearance: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--check-input-menu") {
+        match qiyan_macos::input_menu::inspect() {
+            Ok(menus) => println!(
+                "{}",
+                serde_json::to_string(&menus).expect("menus serialize")
+            ),
+            Err(error) => {
+                eprintln!("input menu: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if std::env::args().any(|argument| argument == "--register-input-source") {
         let result = register_this_bundle();
         if let Err(error) = result {
             eprintln!("registration: {error}");
             std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--current-input-source") {
+        match registration::current_source() {
+            Ok(source) => println!(
+                "{}",
+                serde_json::to_string(&source).expect("source report serializes")
+            ),
+            Err(error) => {
+                eprintln!("current source: {error}");
+                std::process::exit(1);
+            }
         }
         return;
     }
@@ -61,18 +113,21 @@ fn main() {
         return;
     }
 
+    diagnostics::lifecycle("server_starting");
     let mtm = MainThreadMarker::new().expect("the input method starts on the main thread");
     let app = NSApplication::sharedApplication(mtm);
 
     // A development aid: show the candidate panel with sample rows without
     // being a system input source, so the NSH surface can be inspected.
     if std::env::args().any(|argument| argument == "--preview") {
-        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
         // Mount inside the run loop, where a real activation happens.
         dispatch2::DispatchQueue::main().exec_async(move || {
             let mtm = MainThreadMarker::new().expect("main thread");
             // The panel owns the NSH engine: dropping it stops the app.
-            std::mem::forget(panel::preview(mtm));
+            let panel = panel::preview(mtm);
+            println!("candidate-preview-window={}", panel.window_number());
+            std::mem::forget(panel);
         });
         app.run();
         return;
@@ -80,6 +135,7 @@ fn main() {
     // An input method never comes forward: it must not take activation from
     // the application the user is typing in.
     app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    panel::prepare(mtm);
 
     // IMKServer resolves the controller class by name from Info.plist, so the
     // class has to exist before the server is created.
@@ -95,12 +151,13 @@ fn main() {
         )
     };
     let Some(server) = server else {
+        diagnostics::lifecycle("server_creation_failed");
         log::error!("IMKServer could not be created; is Info.plist complete?");
         std::process::exit(1);
     };
-    // The server lives as long as the process; there is nothing to close it.
-    std::mem::forget(server);
-
+    // Keep the server alive across the run loop; release it on normal shutdown.
+    let _server = server;
+    diagnostics::lifecycle("server_ready event_strategy=handleEvent");
     log::info!("qiyan input method ready");
     app.run();
 }
@@ -123,17 +180,37 @@ fn register_this_bundle() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use objc2::ClassType;
-    use qiyan_core::product::{CONTROLLER_CLASS, DELEGATE_CLASS};
+    use qiyan_core::product::CONTROLLER_CLASS;
+
+    #[test]
+    fn the_controller_implements_one_event_strategy_and_mode_actions() {
+        let methods = super::controller::QiyanInputController::class().instance_methods();
+        let names: Vec<_> = methods
+            .iter()
+            .map(|method| method.name().name().to_string_lossy().into_owned())
+            .collect();
+        for name in [
+            "handleEvent:client:",
+            "recognizedEvents:",
+            "menu",
+            "selectChinese:",
+            "selectEnglish:",
+        ] {
+            assert!(names.iter().any(|actual| actual == name), "missing {name}");
+        }
+        for name in ["inputText:client:", "didCommandBySelector:client:"] {
+            assert!(
+                !names.iter().any(|actual| actual == name),
+                "mixed strategy {name}"
+            );
+        }
+    }
 
     #[test]
     fn runtime_class_names_match_the_shared_bundle_metadata() {
         assert_eq!(
             super::controller::QiyanInputController::NAME,
             CONTROLLER_CLASS
-        );
-        assert_eq!(
-            super::controller::QiyanInputServerDelegate::NAME,
-            DELEGATE_CLASS
         );
     }
 }

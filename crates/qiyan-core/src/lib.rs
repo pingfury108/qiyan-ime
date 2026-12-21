@@ -8,11 +8,13 @@
 
 pub mod engine;
 pub mod key;
+pub mod mode;
 pub mod product;
 pub mod session;
 pub mod snapshot;
 
 pub use engine::{Engine, EngineCommand, EngineOutcome, EngineSnapshot};
 pub use key::{Key, Modifiers};
+pub use mode::InputMode;
 pub use session::{Effect, Outcome, Session, SessionConfig};
 pub use snapshot::{Candidate, CandidateSnapshot, CandidateStamp, SessionId};

@@ -9,22 +9,21 @@
 //! view is then fed through `qiyan_ui::send_view`, and the surface keeps the
 //! snapshot it was given even if it mounts a moment later.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use dispatch2::DispatchQueue;
-use nsh_platform_macos::{set_ui_sets, AppOptions, AppView, Root};
+use nsh_platform_macos::{set_ui_sets, AppView, Root};
 use objc2::rc::Retained;
 use objc2::MainThreadMarker;
-use objc2::MainThreadOnly;
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSPopUpMenuWindowLevel, NSScreen,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSColor, NSEvent, NSPanel, NSPopUpMenuWindowLevel, NSScreen, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use qiyan_ui::{send_view, CandidateView};
 
 use crate::state;
+use qiyan_macos::candidate_appearance;
 
 const PANEL_HEIGHT: f64 = 34.0;
 const PANEL_MIN_WIDTH: f64 = 120.0;
@@ -32,6 +31,7 @@ const PANEL_MAX_WIDTH: f64 = 680.0;
 
 thread_local! {
     static UI_READY: Cell<bool> = const { Cell::new(false) };
+    static SHARED: OnceCell<Rc<CandidatePanel>> = const { OnceCell::new() };
 }
 
 pub struct CandidatePanel {
@@ -51,13 +51,7 @@ impl CandidatePanel {
         });
 
         let frame = NSRect::new(origin, size);
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-            NSPanel::alloc(mtm),
-            frame,
-            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-            NSBackingStoreType::Buffered,
-            false,
-        );
+        let panel = candidate_appearance::window(mtm, frame);
         panel.setLevel(NSPopUpMenuWindowLevel);
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -75,10 +69,12 @@ impl CandidatePanel {
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
 
-        let view = AppView::new(mtm, AppOptions::default());
-        panel.setContentView(Some(&view.view()));
-        // NSH starts an embedded app once its view is in a visible window.
-        panel.orderFrontRegardless();
+        let view = AppView::new(mtm, candidate_appearance::options());
+        let content = view.view();
+        panel.setContentView(Some(&content));
+        candidate_appearance::apply(&content).expect("layer-backed candidate container");
+        // Prepare one hidden surface before IMK accepts clients. Its first
+        // composition supplies the snapshot before the window is ordered front.
         view.load(Root::of::<qiyan_ui::Candidates>().into());
 
         // A click arrives on the surface's engine thread; the session belongs
@@ -110,25 +106,51 @@ impl CandidatePanel {
         self.panel.orderFrontRegardless();
     }
 
+    pub fn window_number(&self) -> isize {
+        self.panel.windowNumber()
+    }
+
     pub fn hide(&self) {
         self.panel.orderOut(None);
     }
 }
 
-/// The panel for `view` at `caret`, created now.
+/// One process-wide surface matches qiyan_ui's single message/click bridge.
+pub fn prepare(mtm: MainThreadMarker) -> Rc<CandidatePanel> {
+    SHARED.with(|slot| {
+        slot.get_or_init(|| {
+            CandidatePanel::create(
+                mtm,
+                NSPoint::default(),
+                NSSize::new(PANEL_MIN_WIDTH, PANEL_HEIGHT),
+            )
+        })
+        .clone()
+    })
+}
+
+pub fn current() -> Option<Rc<CandidatePanel>> {
+    SHARED.with(|slot| slot.get().cloned())
+}
+
+/// The shared panel for `view` at `caret`.
 pub fn open(
     mtm: MainThreadMarker,
     caret: Option<NSRect>,
     view: &CandidateView,
 ) -> Rc<CandidatePanel> {
-    let size = size_for(view);
-    let origin = placement(mtm, caret, size);
-    CandidatePanel::create(mtm, origin, size)
+    let panel = prepare(mtm);
+    panel.send(view);
+    panel.show(mtm, caret, view);
+    panel
 }
 
 /// An estimate of the content width: text is measured as CJK or Latin.
 fn size_for(view: &CandidateView) -> NSSize {
     let mut width = 20.0;
+    if view.items.is_empty() {
+        width += text_width(&view.preedit, 16.0);
+    }
     for item in &view.items {
         width += 48.0;
         width += text_width(&item.text, 17.0);

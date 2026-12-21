@@ -24,6 +24,8 @@ pub enum Key {
     Digit(u8),
     PagePrev,
     PageNext,
+    /// Explicit user gesture; never inferred from Shift plus a character.
+    ToggleMode,
 }
 
 impl Key {

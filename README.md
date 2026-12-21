@@ -3,9 +3,10 @@
 macOS 上从零实现的独立输入法：InputMethodKit 宿主、MSIME 引擎与 NSH 候选界面全部由 Rust
 编写，不包含 Objective-C / Swift 源码。
 
-当前进度：真实引擎、会话层和 NSH 候选面板已有测试；build 5 的系统安装、登记、显示名和图标
-已通过用户实机验收。**P1 尚未完成**：当前实际打字仍直接输出英文，中英文切换和 IMK 预编辑、上屏
-链路尚未验收，不能以登记成功代替输入功能正常。
+当前进度：build 5 的安装、登记与图标已通过用户实机验收；build 6 经独立用户登记和手动后台
+启动后，用户确认可以切换并正确上屏，但组合期候选显示仍有问题。build 7 修正共享候选面板、
+组合期显示与真正透明圆角，原生预览和回归测试通过。**build 7 的真实组合输入与中英切换仍待验收**；
+自动登记保持与按需启动尚未完全解决，不能以 `Ready` 或模拟客户端测试代替实际输入功能正常。
 
 ## 目录
 
@@ -165,6 +166,53 @@ cargo run --locked -p xtask -- check-icons dist/Qiyan.app
 映射显示名：中文「栖言输入法」、英文「Qiyan」。缺少任一模式名称或语言资源会使校验失败。
 更新后需安装新 bundle 才会改变系统里的图标和名称；源 ID 与连接名不变。
 
+## 候选栏外观与持续显示
+
+build 7 的候选栏外框为 10pt、候选项为 6pt。NSH 根元素与原生内容容器共用半径，
+嵌入视图显式透明并裁剪子层；原生离屏测试验证四角 alpha 为 0、中心为 1。
+实际 Rust/NSH 预览截图在 `designs/qiyan-candidates/native-rounded.png`，自包含查看页为
+`designs/qiyan-candidates/preview.html`；不是用 CSS 圆角包装一个方形截图。
+
+候选界面只维护一份进程级共享面板，与 UI 单通道一致，避免多个控制器各建表面后更新被最后
+挂载的表面夺走。窗口明确禁止成为 key/main window；旧控制器结束时不能隐藏新控制器的面板。
+有组合拼写而暂时没有候选行时显示拼写，不伪造候选词；翻页边界等“视图未改变”结果不会再误隐藏。
+这些修改的实际客户端组合输入表现仍需更新后实机确认。
+
+## 输入操作与诊断
+
+build 6 只使用 `handleEvent:client:` 接收事件，不再混用文本/keybinding 回调，也不设置空的
+`InputMethodServerDelegateClass`。控制器在激活或首次真实按键时准备会话；失败只报告一次，
+不吞掉快捷键，也不把客户端缺少方法当作已经上屏。光标定位使用 IMK 的当前 inline/selection
+接口，必要时用合法的 `selectedRange` 回退，不再把 NSNotFound 当作字符位置。
+
+- 默认中文。**单独按下并释放 Shift** 切换中英文；Shift+字母、修饰键快捷键、Shift+鼠标不切换。
+- 切换时将未完成的拼写按原文提交，防止丢字；英文模式让原始按键交给应用处理。
+- 输入法菜单提供「中文输入 / 英文输入」及当前模式勾选。已有品牌图标保持不变，
+  不添加额外菜单栏图标，也不修改系统的输入源选择。
+- 语言状态在宿主进程内跨客户端保留，进程重启后默认中文；候选和预编辑不跨焦点保留。
+- 空格/数字选候选，Enter 提交原文，Esc 取消；客户端请求确认组字时提交高亮候选。
+
+更新后可用这条只读命令区分“已启用”与“当前已选中”：
+
+```sh
+"/Library/Input Methods/Qiyan.app/Contents/MacOS/qiyan-inputmethod" --current-input-source
+```
+
+它查询系统输入源；栖言内部的中英文状态看输入法菜单，不等同于切换系统输入源。
+启动、控制器创建/激活、会话准备、首次事件、模式变更及关闭计数通过 NSLog 写入统一日志，
+不记录按键内容、预编辑、候选或提交文本：
+
+```sh
+log show --last 5m --style compact --predicate 'process == "qiyan-inputmethod" AND eventMessage CONTAINS "Qiyan:"'
+```
+
+原生管线测试使用合成 NSEvent 和 Objective-C 模拟文本客户端，词库/学习数据放在临时目录；
+不向真实应用发送按键，不切换输入源，不修改系统安装。
+
+```sh
+QIYAN_MSIME_RESOURCES=data/msime-dictionary cargo test --locked -p qiyan-macos --test input_pipeline
+```
+
 ## 开发
 
 ```sh
@@ -207,14 +255,15 @@ QIYAN_MSIME_RESOURCES=data/msime-dictionary cargo test -p qiyan-msime
 已完成：
 
 - 真实 MSIME 引擎：全拼/双拼、候选、选择、退格、取消（4 项集成测试）
-- 会话层：17 项单元测试（分页映射、过期点击、效果顺序、配置切换）
+- 会话层：分页映射、过期点击、效果顺序、配置切换及中英文状态测试
 - NSH 候选组件：无界面测试（渲染 + 点击回报）
 - InputMethodKit 宿主及文本客户端代码、候选面板（面板渲染经实机截图验证）
 - 共享产品标识、打包校验、系统安装、LaunchServices 清理和分阶段注册诊断
+- 单一 IMK 事件入口、Shift 单键中英切换、原生菜单状态与生命周期诊断
+- 原生按键 → 真实引擎 → 模拟文本客户端的预编辑、上屏、取消和快捷键测试
 
 未完成 / 未验证：
 
-- 真实应用中的端到端打字：用户反馈仍直接输出英文，IMK 宿主与按键处理链路待排查
-- 中英文状态切换及状态显示（当前尚未实现产品级切换）
-- 中英切换快捷键、设置应用、主题编辑、词库导入回滚
+- build 6 在真实应用中的端到端打字、中英切换与菜单操作实机验收
+- 设置应用、主题编辑、词库导入回滚
 - release 性能基线（冷启动、逐键 P95/P99、内存）
