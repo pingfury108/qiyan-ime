@@ -5318,7 +5318,9 @@ dependencies = [
  "qiyan-core",
  "qiyan-macos",
  "resvg",
+ "rusqlite",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

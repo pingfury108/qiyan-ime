@@ -2,6 +2,7 @@
 //! registration through the installed Rust executable. No preference rewriting.
 
 mod bundle;
+mod emoji;
 mod icons;
 mod install;
 mod launch_services;
@@ -58,7 +59,10 @@ fn fetch_dict() -> Result<(), String> {
     const VERSION: &str = "dict-v2.1.2";
     let directory = bundle::repo_root().join("data/msime-dictionary");
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    for file in bundle::DICT_FILES {
+    for file in bundle::DICT_FILES
+        .into_iter()
+        .filter(|file| *file != emoji::FILE)
+    {
         let target = directory.join(file);
         if target.is_file() {
             println!("have {file}");
@@ -88,6 +92,7 @@ fn fetch_dict() -> Result<(), String> {
         }
         std::fs::rename(partial, target).map_err(|error| error.to_string())?;
     }
+    emoji::fetch(&directory)?;
     println!("dictionaries in {}", directory.display());
     Ok(())
 }

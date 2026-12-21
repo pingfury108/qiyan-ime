@@ -40,6 +40,8 @@ pub struct MsimeConfig {
     pub content_id: String,
     pub scheme: Scheme,
     pub learning: bool,
+    /// Emoji rows mixed into ordinary candidates; no picker or new shortcut.
+    pub emoji_candidates: bool,
 }
 
 impl MsimeConfig {
@@ -54,6 +56,7 @@ impl MsimeConfig {
             content_id: "bundled-0".to_owned(),
             scheme: Scheme::default(),
             learning: true,
+            emoji_candidates: true,
         }
     }
 
@@ -64,6 +67,11 @@ impl MsimeConfig {
 
     pub fn with_scheme(mut self, scheme: Scheme) -> Self {
         self.scheme = scheme;
+        self
+    }
+
+    pub fn with_emoji_candidates(mut self, enabled: bool) -> Self {
+        self.emoji_candidates = enabled;
         self
     }
 

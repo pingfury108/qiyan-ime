@@ -12,11 +12,28 @@
           "createdAt": "2026-12-21T11:17:02Z",
           "status": "needs-review",
           "subtitle": "内嵌 Rust/NSH 原生预览截图；不是实际 IMK 输入验收",
-          "viewport": { "width": 960, "height": 560 }
+          "viewport": {
+            "width": 960,
+            "height": 560
+          }
+        }
+      ]
+    },
+    "Emoji候选混排": {
+      "versions": [
+        {
+          "path": "emoji-mixed.html",
+          "createdAt": "2026-12-21T14:40:59Z",
+          "status": "needs-review",
+          "subtitle": "现有候选栏的彩色原生 Emoji 预览；不增加分类面板",
+          "viewport": {
+            "width": 760,
+            "height": 440
+          }
         }
       ]
     }
   },
   "createdAt": "2026-12-21T11:17:02Z",
-  "updatedAt": "2026-12-21T11:17:02Z"
+  "updatedAt": "2026-12-21T14:40:59Z"
 }

@@ -138,3 +138,73 @@ fn the_engine_revision_moves_with_the_composition() {
     assert!(after > 0);
     assert!(Engine::revision(session.engine()) >= after);
 }
+
+#[test]
+fn emoji_rows_follow_chinese_words_and_commit_with_their_stamp() {
+    let resources = skip_without_data!();
+    for (query, word, emoji) in [
+        ("kaixin", "开心", "😄"),
+        ("zan", "赞", "👍"),
+        ("xiexie", "谢谢", "🙏"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = MsimeRuntime::prepare(&MsimeConfig::new(root.path(), &resources)).unwrap();
+        let mut session = Session::new(runtime.session().unwrap(), 1, SessionConfig::default());
+        type_text(&mut session, query);
+        let view = session.snapshot().unwrap();
+        assert_eq!(view.candidates[0].text, word);
+        let row = view
+            .candidates
+            .iter()
+            .position(|candidate| candidate.text == emoji)
+            .expect("Emoji on first page");
+        assert!(row > 0);
+        let outcome = session.select_stamped(view.stamp, row);
+        assert_eq!(outcome.committed(), Some(emoji));
+        assert!(session.snapshot().is_none());
+    }
+}
+
+#[test]
+fn emoji_can_be_disabled_without_changing_the_chinese_first_candidate() {
+    let resources = skip_without_data!();
+    let root = tempfile::tempdir().unwrap();
+    let runtime = MsimeRuntime::prepare(
+        &MsimeConfig::new(root.path(), resources).with_emoji_candidates(false),
+    )
+    .unwrap();
+    let mut session = Session::new(runtime.session().unwrap(), 1, SessionConfig::default());
+    type_text(&mut session, "kaixin");
+    assert_eq!(session.snapshot().unwrap().candidates[0].text, "开心");
+    assert!(!session
+        .engine()
+        .snapshot()
+        .candidates
+        .iter()
+        .any(|candidate| candidate.text == "😄"));
+}
+
+#[test]
+fn emoji_paging_and_stale_clicks_use_the_existing_session_rules() {
+    let resources = skip_without_data!();
+    let root = tempfile::tempdir().unwrap();
+    let runtime = MsimeRuntime::prepare(&MsimeConfig::new(root.path(), resources)).unwrap();
+    let mut session = Session::new(
+        runtime.session().unwrap(),
+        1,
+        SessionConfig { page_size: 1 },
+    );
+    type_text(&mut session, "kaixin");
+    assert_eq!(session.snapshot().unwrap().candidates[0].text, "开心");
+    assert!(session.handle(Key::PageNext).handled);
+    let view = session.snapshot().unwrap();
+    assert_eq!(view.candidates[0].text, "😄");
+    assert_eq!(session.handle(Key::Space).committed(), Some("😄"));
+    type_text(&mut session, "kaixin");
+    session.handle(Key::PageNext);
+    let old = session.snapshot().unwrap();
+    type_text(&mut session, "n");
+    let rejected = session.select_stamped(old.stamp, 0);
+    assert!(rejected.stale);
+    assert!(rejected.committed().is_none());
+}

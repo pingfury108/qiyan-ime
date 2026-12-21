@@ -4,10 +4,8 @@
 //! The panel owns window behaviour only (level, no activation, caret
 //! following); everything inside it is drawn by `qiyan_ui::Candidates`.
 //!
-//! NSH mounts an embedded app once its view is in a visible window, so the
-//! panel is created at the caret, ordered front and loaded in one step. The
-//! view is then fed through `qiyan_ui::send_view`, and the surface keeps the
-//! snapshot it was given even if it mounts a moment later.
+//! One shared surface is prepared hidden before IMK accepts clients. Its
+//! snapshot is sent before showing; the UI bridge replays it on mounting.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
@@ -149,23 +147,17 @@ pub fn open(
 fn size_for(view: &CandidateView) -> NSSize {
     let mut width = 20.0;
     if view.items.is_empty() {
-        width += text_width(&view.preedit, 16.0);
+        width += qiyan_macos::text_metrics::width(&view.preedit, 16.0);
     }
     for item in &view.items {
         width += 48.0;
-        width += text_width(&item.text, 17.0);
+        width += qiyan_macos::text_metrics::width(&item.text, 16.0);
         if !item.annotation.is_empty() {
-            width += 6.0 + text_width(&item.annotation, 12.0);
+            width += 6.0 + qiyan_macos::text_metrics::width(&item.annotation, 11.0);
         }
     }
     let width = width.clamp(PANEL_MIN_WIDTH, PANEL_MAX_WIDTH);
     NSSize::new(width, PANEL_HEIGHT)
-}
-
-fn text_width(text: &str, size: f64) -> f64 {
-    text.chars()
-        .map(|ch| if ch.is_ascii() { size * 0.62 } else { size })
-        .sum()
 }
 
 fn placement(mtm: MainThreadMarker, caret: Option<NSRect>, size: NSSize) -> NSPoint {
@@ -206,8 +198,8 @@ fn placement(mtm: MainThreadMarker, caret: Option<NSRect>, size: NSSize) -> NSPo
 
 /// Show the surface with sample rows and run the application: a development
 /// aid that needs no registered input source.
-pub fn preview(mtm: MainThreadMarker) -> Rc<CandidatePanel> {
-    let view = CandidateView {
+pub fn preview(mtm: MainThreadMarker, emoji: bool) -> Rc<CandidatePanel> {
+    let mut view = CandidateView {
         preedit: "ni'hao".to_owned(),
         page: 0,
         page_count: 2,
@@ -247,6 +239,20 @@ pub fn preview(mtm: MainThreadMarker) -> Rc<CandidatePanel> {
             page: 0,
         },
     };
+    if emoji {
+        view.preedit = "kai'xin".to_owned();
+        view.page_count = 1;
+        view.total = 2;
+        view.items = ["开心", "😄"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, text)| qiyan_ui::CandidateItem {
+                index,
+                text: text.to_owned(),
+                annotation: String::new(),
+            })
+            .collect();
+    }
     let mouse = NSEvent::mouseLocation();
     let caret = NSRect::new(NSPoint::new(mouse.x, mouse.y + 40.0), NSSize::new(0.0, 0.0));
     let panel = open(mtm, Some(caret), &view);

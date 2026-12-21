@@ -10,12 +10,13 @@ use qiyan_core::product::{
     CONTROLLER_CLASS, DISPLAY_NAME, EXECUTABLE, INPUT_MODE_IDENTIFIER, INPUT_SOURCE_ICON_FILE,
 };
 
-pub const DICT_FILES: [&str; 5] = [
+pub const DICT_FILES: [&str; 6] = [
     "msime-pinyin.db",
     "msime-english.db",
     "msime-bigram.bin",
     "msime-trigram.bin",
     "msime-scowl_Copyright.txt",
+    crate::emoji::FILE,
 ];
 
 const ICON_FILES: [&str; 1] = [INPUT_SOURCE_ICON_FILE];
@@ -48,7 +49,7 @@ fn render_template(template: &str, display_name: &str) -> Result<String, String>
         ("@@DISPLAY_NAME@@", display_name),
         ("@@INPUT_SOURCE_ICON_FILE@@", INPUT_SOURCE_ICON_FILE),
         ("@@VERSION@@", env!("CARGO_PKG_VERSION")),
-        ("@@BUILD@@", "7"),
+        ("@@BUILD@@", "8"),
     ] {
         rendered = rendered.replace(token, value);
     }
@@ -226,6 +227,23 @@ pub fn validate_bundle(app: &Path) -> Result<(), String> {
     let resources = app.join("Contents/Resources");
     validate_icon_resources(&resources)?;
     validate_localizations(&resources)?;
+    crate::emoji::validate(&resources.join("EngineResources").join(crate::emoji::FILE))?;
+    validate_emoji_notices(&resources.join("Licenses"))?;
+    Ok(())
+}
+
+fn validate_emoji_notices(licenses: &Path) -> Result<(), String> {
+    for file in crate::emoji::NOTICES {
+        let expected = repo_root()
+            .join("platforms/macos/resources/Licenses")
+            .join(file);
+        let actual = licenses.join(file);
+        if std::fs::read(&actual).map_err(|error| format!("{}: {error}", actual.display()))?
+            != std::fs::read(expected).map_err(|error| error.to_string())?
+        {
+            return Err(format!("Emoji notice differs: {file}"));
+        }
+    }
     Ok(())
 }
 
@@ -319,6 +337,16 @@ pub fn assemble() -> Result<PathBuf, String> {
         std::fs::write(
             directory.join("InfoPlist.strings"),
             render_localization(&strings, display_name)?,
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    crate::emoji::validate(&resources.join(crate::emoji::FILE))?;
+    let licenses = contents.join("Resources/Licenses");
+    std::fs::create_dir_all(&licenses).map_err(|error| error.to_string())?;
+    for file in crate::emoji::NOTICES {
+        std::fs::copy(
+            root.join("platforms/macos/resources/Licenses").join(file),
+            licenses.join(file),
         )
         .map_err(|error| error.to_string())?;
     }
@@ -605,6 +633,24 @@ mod tests {
             "certificate-hash"
         );
         assert!(signing_identity(Some(" ")).is_err());
+    }
+
+    #[test]
+    fn emoji_notices_must_be_present_and_unaltered() {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(validate_emoji_notices(directory.path()).is_err());
+        for file in crate::emoji::NOTICES {
+            std::fs::copy(
+                repo_root()
+                    .join("platforms/macos/resources/Licenses")
+                    .join(file),
+                directory.path().join(file),
+            )
+            .unwrap();
+        }
+        validate_emoji_notices(directory.path()).unwrap();
+        std::fs::write(directory.path().join("Unicode-License-V3.txt"), "altered").unwrap();
+        assert!(validate_emoji_notices(directory.path()).is_err());
     }
 
     #[test]

@@ -217,6 +217,60 @@ fn native_keys_produce_marked_text_candidates_and_a_chinese_commit() {
     });
 }
 #[test]
+fn native_numeric_selection_commits_an_emoji_and_clears_marked_text() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        type_text(session, &mut mapper, &client, "kaixin");
+        let view = session.snapshot().unwrap();
+        assert_eq!(view.candidates[0].text, "开心");
+        let row = view
+            .candidates
+            .iter()
+            .position(|candidate| candidate.text == "😄")
+            .unwrap();
+        let digit = (row + 1).to_string();
+        let outcome = dispatch(
+            session,
+            &mut mapper,
+            &client,
+            &event(
+                NSEventType::KeyDown,
+                &digit,
+                18,
+                NSEventModifierFlags::empty(),
+            ),
+        );
+        assert_eq!(outcome.committed(), Some("😄"));
+        let record = client.ivars().borrow();
+        assert!(record.marked.is_empty());
+        assert_eq!(record.inserted, ["😄"]);
+    });
+}
+
+#[test]
+fn native_text_effects_preserve_complete_emoji_sequences_and_utf16_ranges() {
+    for emoji in ["😄", "❤️", "👍🏽", "🇨🇳", "👨‍👩‍👧‍👦"] {
+        let client = client();
+        assert!(text_client::apply(
+            &client,
+            &[
+                qiyan_core::Effect::SetMarked(emoji.to_owned()),
+                qiyan_core::Effect::ClearMarked,
+                qiyan_core::Effect::Insert(emoji.to_owned()),
+            ]
+        ));
+        let record = client.ivars().borrow();
+        assert_eq!(
+            record.selections[0],
+            NSRange::new(emoji.encode_utf16().count(), 0)
+        );
+        assert_eq!(record.inserted, [emoji]);
+        assert!(record.marked.is_empty());
+    }
+}
+
+#[test]
 fn shift_commits_pending_spelling_then_english_is_passed_through() {
     with_session(|session| {
         let client = client();

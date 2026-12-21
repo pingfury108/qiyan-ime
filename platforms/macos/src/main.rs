@@ -119,13 +119,14 @@ fn main() {
 
     // A development aid: show the candidate panel with sample rows without
     // being a system input source, so the NSH surface can be inspected.
-    if std::env::args().any(|argument| argument == "--preview") {
+    let emoji_preview = std::env::args().any(|argument| argument == "--preview-emoji");
+    if emoji_preview || std::env::args().any(|argument| argument == "--preview") {
         app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
         // Mount inside the run loop, where a real activation happens.
         dispatch2::DispatchQueue::main().exec_async(move || {
             let mtm = MainThreadMarker::new().expect("main thread");
             // The panel owns the NSH engine: dropping it stops the app.
-            let panel = panel::preview(mtm);
+            let panel = panel::preview(mtm, emoji_preview);
             println!("candidate-preview-window={}", panel.window_number());
             std::mem::forget(panel);
         });

@@ -64,6 +64,32 @@ fn renders_a_snapshot_and_reports_a_click() {
 }
 
 #[test]
+fn mixed_emoji_rows_render_and_report_a_stamped_click() {
+    let _serial = SURFACE_TEST.lock().unwrap();
+    let mut app = Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).unwrap();
+    let clicked = Arc::new(Mutex::new(None));
+    let sink = clicked.clone();
+    qiyan_ui::on_click(move |click| *sink.lock().unwrap() = Some(click));
+    let mut snapshot = view();
+    snapshot.items[0].text = "开心".to_owned();
+    snapshot.items[1].text = "😄".to_owned();
+    send_view(snapshot);
+    app.wait_for("开心").unwrap();
+    app.wait_for("😄").unwrap();
+    app.press("id:candidate-row >> nth=1").unwrap();
+    let click = clicked.lock().unwrap().unwrap();
+    assert_eq!(click.row, 1);
+    assert_eq!(
+        click.stamp,
+        StampView {
+            session: 3,
+            revision: 42,
+            page: 0
+        }
+    );
+}
+
+#[test]
 fn preedit_is_visible_while_candidate_rows_are_not_ready() {
     let _serial = SURFACE_TEST.lock().unwrap();
     let mut app = Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).unwrap();

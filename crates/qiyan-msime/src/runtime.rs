@@ -45,6 +45,7 @@ impl MsimeRuntime {
         let mut options = SessionOptions::new(paths.clone());
         options.scheme = config.scheme.engine_type();
         options.learning = config.learning;
+        options.expressive.emoji_candidates = config.emoji_candidates;
         options.shuangpin_profile = match config.scheme {
             Scheme::Shuangpin { profile } => profile,
             Scheme::Quanpin => ShuangpinProfileKind::Xiaohe,
