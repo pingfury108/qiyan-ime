@@ -6,7 +6,7 @@ use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
-use objc2_foundation::{NSObject, NSPoint, NSRange, NSRect, NSSize, NSString};
+use objc2_foundation::{NSNotFound, NSObject, NSPoint, NSRange, NSRect, NSSize, NSString};
 use qiyan_core::{InputMode, Outcome, Session, SessionConfig};
 use qiyan_macos::{keys::EventMapper, text_client};
 use qiyan_msime::{MsimeConfig, MsimeRuntime, MsimeSession};
@@ -213,7 +213,7 @@ fn native_keys_produce_marked_text_candidates_and_a_chinese_commit() {
         assert!(record
             .replacements
             .iter()
-            .all(|range| range.location == usize::MAX && range.length == 0));
+            .all(|range| range.location == NSNotFound as usize && range.length == 0));
     });
 }
 #[test]

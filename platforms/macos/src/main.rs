@@ -25,6 +25,19 @@ use qiyan_macos::{
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
+    if std::env::args().any(|argument| argument == "--check-text-client") {
+        match qiyan_macos::text_client_probe::inspect() {
+            Ok(report) => println!(
+                "{}",
+                serde_json::to_string(&report).expect("Cocoa report serializes")
+            ),
+            Err(error) => {
+                eprintln!("Cocoa text client: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if std::env::args().any(|argument| argument == "--check-candidate-sharing") {
         let mtm = MainThreadMarker::new().expect("main thread");
         let app = NSApplication::sharedApplication(mtm);

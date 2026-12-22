@@ -105,6 +105,12 @@ qiyan-core → qiyan-msime → msime-engine
 - 中文首选保持在 Emoji 前；上屏字符串完整通过 `NSString`，UTF-16 范围与组合序列有原生测试。
 - AppKit 按系统字体测量候选宽度；不按码点个数估算 Emoji。固定样例原生截图已验证彩色显示。
 
+## 原生文本协议
+
+build 9 的原生边界统一使用 Foundation `NSNotFound`，拒绝无效文档范围、标准化 RTL
+光标矩形，并在 IMK 关闭阶段只丢弃内部状态、不再向旧代理发文本。正常输入和框架请求的
+提交仍经同一文本效果链路。详见 [`macos-text-client.md`](macos-text-client.md)。
+
 ## 已知缺口
 
 - build 5 的系统安装、登记与图标已通过用户实机验收；build 6 输入管线与中英状态已实现，

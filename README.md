@@ -193,6 +193,16 @@ build 8 在中文模式下支持本地 Emoji 候选混排。例如 `kaixin` 的�
 固定样例的彩色原生截图：`designs/qiyan-candidates/emoji-mixed.png`。
 引擎、合成事件和模拟文本客户端已测试；build 8 的真实应用输入仍待更新后验收。
 
+## 浏览器地址栏崩溃修复
+
+build 9 修正 IMK 文本替换范围：使用 Foundation 的 `{NSNotFound, 0}`，不再使用
+`usize::MAX`。旧值会在 Chromium 的 32 位范围转换中触发强制检查，使浏览器主进程退出。
+这是一项统一协议修复，没有 Chrome/Brave/Chromium 特判。
+
+同时拒绝无效或溢出的文档选区，规范 RTL 光标矩形；IMK 关闭阶段不再向旧客户端发送文本。
+严格客户端回归与隐藏的真实 `NSTextView` 测试通过，保留 Emoji 混排和已有上屏规则。
+资料、范围约定、测试与实机验收边界见 [`docs/macos-text-client.md`](docs/macos-text-client.md)。
+
 ## 输入操作与诊断
 
 build 6 只使用 `handleEvent:client:` 接收事件，不再混用文本/keybinding 回调，也不设置空的

@@ -28,6 +28,17 @@ pub struct Ivars {
     handled: Cell<u64>,
 }
 
+impl Ivars {
+    fn discard_composition(&self) {
+        if let Some(mut session) = self.session.borrow_mut().take() {
+            session.invalidate();
+        }
+        let client = self.client.replace(None);
+        self.mapper.borrow_mut().reset();
+        drop(client);
+    }
+}
+
 define_class!(
     // SAFETY: the superclass has no additional requirements.
     #[unsafe(super(objc2_input_method_kit::IMKInputController))]
@@ -323,19 +334,10 @@ impl QiyanInputController {
     }
 
     fn finish(&self) {
-        let outcome = self
-            .ivars()
-            .session
-            .borrow_mut()
-            .as_mut()
-            .map(Session::invalidate);
-        let client = self.ivars().client.borrow().clone();
-        if let (Some(outcome), Some(client)) = (outcome, client) {
-            text_client::apply(&client, &outcome.effects);
-        }
-        *self.ivars().session.borrow_mut() = None;
-        drop(self.ivars().client.replace(None));
-        self.ivars().mapper.borrow_mut().reset();
+        // IMK is deactivating/closing this client. Cancel internal state but
+        // do not send ClearMarked to an endpoint that may already be gone.
+        // Normal commits remain in commitComposition: while the client is live.
+        self.ivars().discard_composition();
         if state::with_host(|host| host.is_active(self as *const Self)) {
             if let Some(panel) = panel::current() {
                 panel.send(&CandidateView::default());
@@ -388,6 +390,57 @@ pub fn register() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2::AllocAnyThread;
+    use objc2_foundation::{NSObject, NSRange};
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "QiyanClosingClientProbe"]
+        #[ivars = Cell<usize>]
+        struct ClosingClient;
+        unsafe impl NSObjectProtocol for ClosingClient {}
+        impl ClosingClient {
+            #[unsafe(method(setMarkedText:selectionRange:replacementRange:))]
+            fn mark(&self, _text: &NSString, _selection: NSRange, _replacement: NSRange) { self.ivars().set(self.ivars().get() + 1); }
+            #[unsafe(method(insertText:replacementRange:))]
+            fn insert(&self, _text: &NSString, _replacement: NSRange) { self.ivars().set(self.ivars().get() + 1); }
+        }
+    );
+
+    #[test]
+    fn closing_a_composing_client_discards_state_without_remote_text_calls() {
+        let Some(resources) = std::env::var_os("QIYAN_MSIME_RESOURCES") else {
+            return;
+        };
+        let root = tempfile::tempdir().unwrap();
+        let runtime = qiyan_msime::MsimeRuntime::prepare(
+            &qiyan_msime::MsimeConfig::new(root.path(), resources).with_learning(false),
+        )
+        .unwrap();
+        let mut session = Session::new(
+            runtime.session().unwrap(),
+            1,
+            qiyan_core::SessionConfig::default(),
+        );
+        assert!(
+            session
+                .handle(Key::Character {
+                    ch: 'n',
+                    modifiers: qiyan_core::Modifiers::default()
+                })
+                .handled
+        );
+        let allocated = ClosingClient::alloc().set_ivars(Cell::new(0));
+        let probe: Retained<ClosingClient> = unsafe { msg_send![super(allocated), init] };
+        let ivars = Ivars::default();
+        *ivars.session.borrow_mut() = Some(session);
+        *ivars.client.borrow_mut() =
+            unsafe { Retained::retain(&*probe as *const ClosingClient as *mut AnyObject) };
+        ivars.discard_composition();
+        assert!(ivars.session.borrow().is_none());
+        assert!(ivars.client.borrow().is_none());
+        assert_eq!(probe.ivars().get(), 0);
+    }
 
     #[test]
     fn a_composing_snapshot_without_rows_is_not_hidden() {

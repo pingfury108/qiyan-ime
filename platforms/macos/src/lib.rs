@@ -8,4 +8,5 @@ pub mod input_menu;
 pub mod keys;
 pub mod registration;
 pub mod text_client;
+pub mod text_client_probe;
 pub mod text_metrics;
