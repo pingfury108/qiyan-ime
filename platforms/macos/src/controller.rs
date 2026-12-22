@@ -10,7 +10,7 @@ use objc2_app_kit::{NSEvent, NSEventMask, NSMenu};
 use objc2_foundation::{NSDictionary, NSString};
 use objc2_input_method_kit::{kIMKCommandClientName, IMKServer};
 
-use qiyan_core::{CandidateStamp, InputMode, Key, Outcome, Session};
+use qiyan_core::{CandidateStamp, InputMode, Key, Outcome, PunctuationMode, Session};
 use qiyan_msime::MsimeSession;
 use qiyan_ui::{CandidateItem, CandidateView};
 
@@ -120,7 +120,9 @@ define_class!(
         fn commit_composition(&self, sender: Option<&AnyObject>) { self.commit_client(sender); }
 
         #[unsafe(method_id(menu))]
-        fn input_menu(&self) -> Option<Retained<NSMenu>> { input_menu::for_mode(self.mode()) }
+        fn input_menu(&self) -> Option<Retained<NSMenu>> {
+            input_menu::for_state(self.mode(), state::with_host(|host| host.punctuation_mode()))
+        }
 
         #[unsafe(method(selectChinese:))]
         fn select_chinese(&self, info: Option<&NSDictionary<NSString, AnyObject>>) {
@@ -132,6 +134,16 @@ define_class!(
         fn select_english(&self, info: Option<&NSDictionary<NSString, AnyObject>>) {
             let client = self.command_client(info);
             self.change_mode(InputMode::English, client.as_deref());
+        }
+
+        #[unsafe(method(selectChinesePunctuation:))]
+        fn select_chinese_punctuation(&self, _info: Option<&NSDictionary<NSString, AnyObject>>) {
+            self.change_punctuation(PunctuationMode::Chinese);
+        }
+
+        #[unsafe(method(selectEnglishPunctuation:))]
+        fn select_english_punctuation(&self, _info: Option<&NSDictionary<NSString, AnyObject>>) {
+            self.change_punctuation(PunctuationMode::English);
         }
     }
 );
@@ -229,6 +241,17 @@ impl QiyanInputController {
         diagnostics::lifecycle(&format!("mode={}", mode.label()));
     }
 
+    fn change_punctuation(&self, mode: PunctuationMode) {
+        if let Err(error) = state::with_host(|host| host.set_punctuation_mode(mode)) {
+            diagnostics::lifecycle(&format!("settings_save_failed: {error}"));
+            return;
+        }
+        if let Some(session) = self.ivars().session.borrow_mut().as_mut() {
+            session.set_punctuation_mode(mode);
+        }
+        diagnostics::lifecycle(&format!("punctuation={mode:?}"));
+    }
+
     pub fn select_from_panel(&self, row: usize, stamp: qiyan_ui::StampView) {
         let stamp = CandidateStamp {
             session: stamp.session,
@@ -256,6 +279,12 @@ impl QiyanInputController {
             return false;
         }
         let mode = self.mode();
+        let punctuation = state::with_host(|host| host.punctuation_mode());
+        if let Some(session) = self.ivars().session.borrow_mut().as_mut() {
+            if session.punctuation_mode() != punctuation {
+                session.set_punctuation_mode(punctuation);
+            }
+        }
         let sync = self
             .ivars()
             .session

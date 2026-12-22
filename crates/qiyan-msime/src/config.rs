@@ -42,6 +42,8 @@ pub struct MsimeConfig {
     pub learning: bool,
     /// Emoji rows mixed into ordinary candidates; no picker or new shortcut.
     pub emoji_candidates: bool,
+    /// Marks used while Chinese input is active. English input still passes through.
+    pub punctuation: qiyan_core::PunctuationMode,
 }
 
 impl MsimeConfig {
@@ -57,6 +59,7 @@ impl MsimeConfig {
             scheme: Scheme::default(),
             learning: true,
             emoji_candidates: true,
+            punctuation: qiyan_core::PunctuationMode::Chinese,
         }
     }
 
@@ -72,6 +75,11 @@ impl MsimeConfig {
 
     pub fn with_emoji_candidates(mut self, enabled: bool) -> Self {
         self.emoji_candidates = enabled;
+        self
+    }
+
+    pub fn with_punctuation(mut self, mode: qiyan_core::PunctuationMode) -> Self {
+        self.punctuation = mode;
         self
     }
 

@@ -14,7 +14,7 @@ fn native_cocoa_text_widget_preserves_surroundings_selection_and_emoji() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let cases = report.as_array().unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 6);
     for case in cases {
         let committed = case["committed"].as_str().unwrap();
         assert_eq!(case["document"], format!("前{committed}后"));

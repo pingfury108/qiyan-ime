@@ -51,6 +51,8 @@ pub fn inspect() -> Result<Vec<CocoaReport>, String> {
         ("❤️", false),
         ("👨‍👩‍👧‍👦", false),
         ("你好", true),
+        ("你好，", false),
+        ("你好,", false),
     ] {
         let view = NSTextView::initWithFrame(
             NSTextView::alloc(mtm),

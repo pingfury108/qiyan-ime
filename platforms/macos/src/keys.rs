@@ -35,9 +35,7 @@ impl EventMapper {
                 if shortcut {
                     return None;
                 }
-                let text = event
-                    .charactersIgnoringModifiers()
-                    .map(|text| text.to_string());
+                let text = event.characters().map(|text| text.to_string());
                 key_down(event.keyCode(), text.as_deref(), shift)
             }
             _ => {
@@ -90,6 +88,7 @@ fn key_down(code: u16, text: Option<&str>, shift: bool) -> Option<Key> {
         '[' => Some(Key::PagePrev),
         ']' => Some(Key::PageNext),
         ' ' => Some(Key::Space),
+        ch if ch.is_ascii_punctuation() => Some(Key::Punctuation(ch)),
         ch if ch.is_ascii() => Some(Key::Character {
             ch: ch.to_ascii_lowercase(),
             modifiers: Modifiers { shift },
@@ -142,5 +141,17 @@ mod tests {
             })
         );
         assert_eq!(key_down(0, Some("你"), false), None);
+    }
+
+    #[test]
+    fn shifted_punctuation_is_not_a_digit_or_a_language_toggle() {
+        for ch in "!@#$%^&*()?:<>\"{}".chars() {
+            assert_eq!(
+                key_down(0, Some(&ch.to_string()), true),
+                Some(Key::Punctuation(ch))
+            );
+        }
+        assert_eq!(key_down(33, Some("["), false), Some(Key::PagePrev));
+        assert_eq!(key_down(30, Some("]"), false), Some(Key::PageNext));
     }
 }

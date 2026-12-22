@@ -16,6 +16,8 @@ pub enum Key {
         ch: char,
         modifiers: Modifiers,
     },
+    /// An ASCII punctuation key, subject to spelling and punctuation policy.
+    Punctuation(char),
     Backspace,
     Space,
     Enter,

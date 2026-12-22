@@ -119,6 +119,14 @@ impl<E: Engine> Session<E> {
         self.mode
     }
 
+    pub fn punctuation_mode(&self) -> crate::punctuation::PunctuationMode {
+        self.engine.punctuation_mode()
+    }
+
+    pub fn set_punctuation_mode(&mut self, mode: crate::punctuation::PunctuationMode) {
+        self.engine.set_punctuation_mode(mode);
+    }
+
     /// A language switch commits pending spelling as raw text, so changing to
     /// English cannot silently erase what the user has already typed.
     pub fn set_mode(&mut self, mode: InputMode) -> Outcome {
@@ -181,8 +189,12 @@ impl<E: Engine> Session<E> {
                 if !ch.is_ascii() {
                     return Outcome::unhandled();
                 }
+                if ch.is_ascii_punctuation() {
+                    return self.handle_punctuation(ch);
+                }
                 self.engine.character(ch, modifiers)
             }
+            Key::Punctuation(ch) => return self.handle_punctuation(ch),
             Key::Backspace => {
                 if !composing {
                     return Outcome::unhandled();
@@ -203,8 +215,20 @@ impl<E: Engine> Session<E> {
             }
             Key::Space => return self.handle_space(),
             Key::Digit(digit) => return self.handle_digit(digit),
-            Key::PagePrev => return self.turn_page(false),
-            Key::PageNext => return self.turn_page(true),
+            Key::PagePrev => {
+                return if composing {
+                    self.turn_page(false)
+                } else {
+                    self.handle_punctuation('[')
+                }
+            }
+            Key::PageNext => {
+                return if composing {
+                    self.turn_page(true)
+                } else {
+                    self.handle_punctuation(']')
+                }
+            }
             Key::ToggleMode => return self.set_mode(self.mode.toggled()),
         };
         if engine.handled && engine.commit.is_none() && !composing && self.last_preedit.is_empty() {
@@ -216,6 +240,23 @@ impl<E: Engine> Session<E> {
         if !handled {
             return Outcome::unhandled();
         }
+        self.clamp_page();
+        outcome.snapshot = self.compose_snapshot();
+        outcome
+    }
+
+    fn handle_punctuation(&mut self, ch: char) -> Outcome {
+        if !ch.is_ascii_punctuation() {
+            return Outcome::unhandled();
+        }
+        let candidate = self
+            .snapshot()
+            .and_then(|view| view.highlighted.map(|row| self.page_offset() + row));
+        let engine = self.engine.punctuation(ch, candidate);
+        if !engine.handled {
+            return Outcome::unhandled();
+        }
+        let mut outcome = self.finish(true, engine);
         self.clamp_page();
         outcome.snapshot = self.compose_snapshot();
         outcome

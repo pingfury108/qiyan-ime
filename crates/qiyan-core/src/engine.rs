@@ -57,6 +57,16 @@ pub struct EngineSnapshot {
 pub trait Engine {
     fn revision(&self) -> u64;
     fn character(&mut self, ch: char, modifiers: crate::key::Modifiers) -> EngineOutcome;
+    /// Finish the current composition using the highlighted global candidate,
+    /// then append the mark. Spelling symbols must remain composition input.
+    fn punctuation(&mut self, _ch: char, _candidate: Option<usize>) -> EngineOutcome {
+        EngineOutcome::unhandled()
+    }
+    /// Live preference changes must preserve composition and candidate stamps.
+    fn set_punctuation_mode(&mut self, _mode: crate::punctuation::PunctuationMode) {}
+    fn punctuation_mode(&self) -> crate::punctuation::PunctuationMode {
+        crate::punctuation::PunctuationMode::Chinese
+    }
     fn command(&mut self, command: EngineCommand) -> EngineOutcome;
     /// Select a row of the engine's whole candidate list, not of a page.
     fn select(&mut self, index: usize) -> EngineOutcome;

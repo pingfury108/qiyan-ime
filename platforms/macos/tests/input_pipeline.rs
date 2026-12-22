@@ -7,7 +7,7 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_foundation::{NSNotFound, NSObject, NSPoint, NSRange, NSRect, NSSize, NSString};
-use qiyan_core::{InputMode, Outcome, Session, SessionConfig};
+use qiyan_core::{InputMode, Key, Outcome, PunctuationMode, Session, SessionConfig};
 use qiyan_macos::{keys::EventMapper, text_client};
 use qiyan_msime::{MsimeConfig, MsimeRuntime, MsimeSession};
 use std::cell::RefCell;
@@ -408,6 +408,140 @@ fn unsupported_commit_is_rejected_before_any_partial_mark_update() {
         ]
     ));
     assert_eq!(client.ivars().get(), 0);
+}
+
+#[test]
+fn punctuation_commits_through_the_native_client_with_the_correct_replacement_range() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        for (mode, text) in [
+            (PunctuationMode::Chinese, "你好，"),
+            (PunctuationMode::English, "你好,"),
+        ] {
+            session.set_punctuation_mode(mode);
+            type_text(session, &mut mapper, &client, "nihao");
+            let outcome = dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(NSEventType::KeyDown, ",", 43, NSEventModifierFlags::empty()),
+            );
+            assert!(outcome.handled);
+            assert_eq!(outcome.committed(), Some(text));
+            assert!(session.snapshot().is_none());
+            assert!(client.ivars().borrow().marked.is_empty());
+        }
+        let record = client.ivars().borrow();
+        assert_eq!(record.inserted, ["你好，", "你好,"]);
+        assert!(record
+            .replacements
+            .iter()
+            .all(|range| *range == NSRange::new(NSNotFound as usize, 0)));
+    });
+}
+
+#[test]
+fn native_shifted_symbols_use_effective_characters_and_shortcuts_are_untouched() {
+    let mut mapper = EventMapper::default();
+    for (text, ignoring, code) in [
+        ("!", "1", 18),
+        ("?", "/", 44),
+        ("(", "9", 25),
+        ("{", "[", 33),
+        ("\"", "'", 39),
+    ] {
+        let key = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown, NSPoint::default(), NSEventModifierFlags::Shift, 0.0, 0, None,
+            &NSString::from_str(text), &NSString::from_str(ignoring), false, code).unwrap();
+        assert_eq!(
+            mapper.action(&key),
+            Some(Key::Punctuation(text.chars().next().unwrap()))
+        );
+    }
+    for flag in [
+        NSEventModifierFlags::Command,
+        NSEventModifierFlags::Control,
+        NSEventModifierFlags::Option,
+    ] {
+        assert!(mapper
+            .action(&event(NSEventType::KeyDown, ",", 43, flag))
+            .is_none());
+    }
+}
+
+#[test]
+fn native_brackets_page_while_composing_and_print_only_when_idle() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        for (text, code, expected) in [("[", 33, "【"), ("]", 30, "】")] {
+            assert_eq!(
+                dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(
+                        NSEventType::KeyDown,
+                        text,
+                        code,
+                        NSEventModifierFlags::empty()
+                    )
+                )
+                .committed(),
+                Some(expected)
+            );
+        }
+        type_text(session, &mut mapper, &client, "nihao");
+        assert!(
+            dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(NSEventType::KeyDown, "]", 30, NSEventModifierFlags::empty())
+            )
+            .handled
+        );
+        assert_eq!(session.snapshot().unwrap().page, 1);
+        assert_eq!(client.ivars().borrow().inserted, ["【", "】"]);
+        session.invalidate();
+        session.set_punctuation_mode(PunctuationMode::English);
+        assert!(
+            !dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(NSEventType::KeyDown, "[", 33, NSEventModifierFlags::empty())
+            )
+            .handled
+        );
+    });
+}
+
+#[test]
+fn native_english_mode_does_not_translate_punctuation_even_with_chinese_marks_selected() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        session.set_punctuation_mode(PunctuationMode::Chinese);
+        shift(session, &mut mapper, &client);
+        for (text, code, flags) in [
+            (",", 43, NSEventModifierFlags::empty()),
+            ("?", 44, NSEventModifierFlags::Shift),
+            ("[", 33, NSEventModifierFlags::empty()),
+        ] {
+            assert!(
+                !dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(NSEventType::KeyDown, text, code, flags)
+                )
+                .handled
+            );
+        }
+        assert!(client.ivars().borrow().inserted.is_empty());
+    });
 }
 
 #[test]

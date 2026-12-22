@@ -45,6 +45,7 @@ impl MsimeRuntime {
         let mut options = SessionOptions::new(paths.clone());
         options.scheme = config.scheme.engine_type();
         options.learning = config.learning;
+        options.chinese_punctuation = config.punctuation == qiyan_core::PunctuationMode::Chinese;
         options.expressive.emoji_candidates = config.emoji_candidates;
         options.shuangpin_profile = match config.scheme {
             Scheme::Shuangpin { profile } => profile,
@@ -64,7 +65,16 @@ impl MsimeRuntime {
     /// A fresh composition session.
     pub fn session(&self) -> Result<MsimeSession, MsimeError> {
         let session = msime_engine::Session::new(self.base.clone())?;
-        Ok(MsimeSession::new(session))
+        let mut engine = MsimeSession::new(session);
+        qiyan_core::Engine::set_punctuation_mode(
+            &mut engine,
+            if self.base.chinese_punctuation {
+                qiyan_core::PunctuationMode::Chinese
+            } else {
+                qiyan_core::PunctuationMode::English
+            },
+        );
+        Ok(engine)
     }
 
     /// Release the dictionary lease explicitly, after every session is dropped.

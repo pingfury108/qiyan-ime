@@ -209,6 +209,8 @@ mod tests {
             "menu",
             "selectChinese:",
             "selectEnglish:",
+            "selectChinesePunctuation:",
+            "selectEnglishPunctuation:",
         ] {
             assert!(names.iter().any(|actual| actual == name), "missing {name}");
         }

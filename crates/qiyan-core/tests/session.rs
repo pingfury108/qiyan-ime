@@ -1,6 +1,6 @@
 use qiyan_core::{
     Candidate, Effect, Engine, EngineCommand, EngineOutcome, EngineSnapshot, Key, Modifiers,
-    Outcome, Session, SessionConfig,
+    Outcome, PunctuationMode, Session, SessionConfig,
 };
 
 /// A stand-in engine: letters compose, and every composition offers twelve rows
@@ -10,6 +10,7 @@ use qiyan_core::{
 struct FakeEngine {
     preedit: String,
     revision: u64,
+    punctuation: PunctuationMode,
 }
 
 impl FakeEngine {
@@ -32,6 +33,38 @@ impl Engine for FakeEngine {
         self.preedit.push(ch);
         self.revision += 1;
         EngineOutcome::handled()
+    }
+
+    fn punctuation(&mut self, ch: char, candidate: Option<usize>) -> EngineOutcome {
+        if ch == '\'' && !self.preedit.is_empty() {
+            return self.character(ch, Modifiers::default());
+        }
+        if self.preedit.is_empty() && self.punctuation == PunctuationMode::English {
+            return EngineOutcome::unhandled();
+        }
+        let mark = if self.punctuation == PunctuationMode::Chinese {
+            match ch {
+                ',' => "，".to_owned(),
+                '[' => "【".to_owned(),
+                ']' => "】".to_owned(),
+                _ => ch.to_string(),
+            }
+        } else {
+            ch.to_string()
+        };
+        let mut text = if self.preedit.is_empty() {
+            String::new()
+        } else {
+            self.select(candidate.unwrap_or(0)).commit.unwrap()
+        };
+        text.push_str(&mark);
+        EngineOutcome::committed(text)
+    }
+    fn set_punctuation_mode(&mut self, mode: PunctuationMode) {
+        self.punctuation = mode;
+    }
+    fn punctuation_mode(&self) -> PunctuationMode {
+        self.punctuation
     }
 
     fn command(&mut self, command: EngineCommand) -> EngineOutcome {
@@ -268,7 +301,6 @@ fn keys_outside_a_composition_reach_the_application() {
         Key::Enter,
         Key::Space,
         Key::Digit(1),
-        Key::PageNext,
     ] {
         let outcome = session.handle(key);
         assert!(!outcome.handled, "{key:?} must pass through");
@@ -324,4 +356,65 @@ fn shrinking_candidates_keeps_the_page_in_range() {
     let outcome = session.handle(Key::Backspace);
     let snapshot = outcome.snapshot.expect("still composing");
     assert!(snapshot.page < snapshot.page_count);
+}
+
+#[test]
+fn punctuation_uses_the_current_page_and_invalidates_the_old_candidate_stamp() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    session.handle(Key::PageNext);
+    let stamp = session.snapshot().unwrap().stamp;
+    let outcome = session.handle(Key::Punctuation(','));
+    assert_eq!(
+        outcome.effects,
+        [Effect::ClearMarked, Effect::Insert("ni:6，".to_owned())]
+    );
+    assert!(outcome.snapshot.is_none());
+    assert!(session.select_stamped(stamp, 0).stale);
+}
+
+#[test]
+fn idle_brackets_use_punctuation_but_composing_brackets_keep_paging() {
+    let mut session = session();
+    assert_eq!(session.handle(Key::PagePrev).committed(), Some("【"));
+    assert_eq!(session.handle(Key::PageNext).committed(), Some("】"));
+    type_letters(&mut session, "ni");
+    assert!(session.handle(Key::PageNext).committed().is_none());
+    assert_eq!(session.snapshot().unwrap().page, 1);
+    assert!(session.handle(Key::PagePrev).committed().is_none());
+    assert_eq!(session.snapshot().unwrap().page, 0);
+}
+
+#[test]
+fn punctuation_preference_is_live_without_erasing_composition_or_mode() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    let view = session.snapshot().unwrap();
+    session.set_punctuation_mode(PunctuationMode::English);
+    assert_eq!(session.snapshot().unwrap(), view);
+    assert!(session.stamp_is_current(view.stamp));
+    assert_eq!(
+        session.handle(Key::Punctuation(',')).committed(),
+        Some("ni:0,")
+    );
+    session.handle(Key::ToggleMode);
+    session.invalidate();
+    assert_eq!(session.punctuation_mode(), PunctuationMode::English);
+    assert!(!session.handle(Key::Punctuation(',')).handled);
+}
+
+#[test]
+fn direct_character_callers_share_the_punctuation_boundary() {
+    let mut session = session();
+    assert_eq!(
+        session
+            .handle(Key::Character {
+                ch: ',',
+                modifiers: Modifiers::default()
+            })
+            .committed(),
+        Some("，")
+    );
+    assert!(!session.handle(Key::Punctuation('。')).handled);
+    assert!(!session.handle(Key::Punctuation('a')).handled);
 }
