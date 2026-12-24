@@ -77,6 +77,12 @@ impl Engine for MsimeSession {
         EngineOutcome::committed(text)
     }
 
+    fn takes_symbol(&self, ch: char) -> bool {
+        let snapshot = self.session.display_snapshot();
+        snapshot.spelling_symbols.contains(ch)
+            || snapshot.local_mode != msime_engine::LocalInputMode::None
+    }
+
     fn set_punctuation_mode(&mut self, mode: PunctuationMode) {
         self.session
             .set_chinese_punctuation_enabled(mode == PunctuationMode::Chinese);

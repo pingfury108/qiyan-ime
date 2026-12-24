@@ -62,6 +62,10 @@ pub trait Engine {
     fn punctuation(&mut self, _ch: char, _candidate: Option<usize>) -> EngineOutcome {
         EngineOutcome::unhandled()
     }
+    /// Whether a symbol belongs to an engine-local input mode instead of navigation.
+    fn takes_symbol(&self, _ch: char) -> bool {
+        false
+    }
     /// Live preference changes must preserve composition and candidate stamps.
     fn set_punctuation_mode(&mut self, _mode: crate::punctuation::PunctuationMode) {}
     fn punctuation_mode(&self) -> crate::punctuation::PunctuationMode {

@@ -26,7 +26,11 @@ pub enum Key {
     Digit(u8),
     PagePrev,
     PageNext,
-    /// Explicit user gesture; never inferred from Shift plus a character.
+    CandidatePrev,
+    CandidateNext,
+    /// A repeated mode shortcut is consumed without toggling or inserting text.
+    Consume,
+    /// Explicit user gesture; never inferred from Shift plus a letter.
     ToggleMode,
 }
 

@@ -47,6 +47,16 @@ pub struct CandidateView {
     pub stamp: StampView,
 }
 
+pub fn page_label(view: &CandidateView) -> Option<String> {
+    (view.show && !view.items.is_empty() && view.page_count > 0).then(|| {
+        format!(
+            "{} / {}",
+            view.page.min(view.page_count - 1) + 1,
+            view.page_count
+        )
+    })
+}
+
 /// A click on a row, with the snapshot it was drawn from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Click {
@@ -140,6 +150,15 @@ pub fn Candidates() -> impl IntoElement {
             move || state.get().items,
             |item| item.index as u64,
             move |item, _| row(state, item),
+        ))
+        .child(when(
+            move || page_label(&state.get()).is_some(),
+            move || {
+                text(move || page_label(&state.get()).unwrap_or_default())
+                    .text_size(px(11.0))
+                    .text_color(move || theme().muted_foreground)
+                    .test_id("candidate-page")
+            },
         ))
 }
 

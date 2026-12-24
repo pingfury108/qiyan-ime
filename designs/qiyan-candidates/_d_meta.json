@@ -19,6 +19,17 @@
         }
       ]
     },
+    "候选导航页码": {
+      "versions": [
+        {
+          "path": "navigation.html",
+          "createdAt": "2026-12-24T10:48:35Z",
+          "status": "needs-review",
+          "subtitle": "build 11 实际 Rust/NSH 原生窗口截图，页码与键盘导航；不是浏览器实机验收",
+          "viewport": { "width": 920, "height": 760 }
+        }
+      ]
+    },
     "Emoji候选混排": {
       "versions": [
         {
@@ -35,5 +46,5 @@
     }
   },
   "createdAt": "2026-12-21T11:17:02Z",
-  "updatedAt": "2026-12-21T14:40:59Z"
+  "updatedAt": "2026-12-24T10:48:35Z"
 }

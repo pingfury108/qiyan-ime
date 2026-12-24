@@ -104,6 +104,8 @@ define_class!(
             let handled = if keys::is_mouse_down(event) {
                 self.commit_client(client.as_deref());
                 false
+            } else if key == Some(Key::Consume) {
+                true
             } else if key == Some(Key::ToggleMode) {
                 self.change_mode(self.mode().toggled(), client.as_deref());
                 true

@@ -1,0 +1,104 @@
+{
+  "tested_at": "2026-12-24T13:06:40Z",
+  "macos": "15.8.1",
+  "browser": "Chrome/159.0.8154.113",
+  "input_method_build": "10",
+  "isolated_browser_profile": true,
+  "native_keyboard_events": true,
+  "native_mouse_focus": true,
+  "app": {
+    "origin": "http://127.0.0.1:3080/",
+    "title": "DeepSeek Harness",
+    "field": "contenteditable role=textbox",
+    "token_recorded": false
+  },
+  "results": [
+    {
+      "case": "English in the web composer",
+      "text": "nihao ",
+      "composition_starts": 0
+    },
+    {
+      "case": "Shift in the web composer from English",
+      "text": "nihao nihao ",
+      "composition_starts": 0,
+      "shift_keydown": {
+        "trusted": true,
+        "shiftKey": true
+      },
+      "shift_keyup": {
+        "trusted": true,
+        "shiftKey": false
+      },
+      "mode_changed": false
+    },
+    {
+      "case": "Chinese restored via address bar, then native click in composer",
+      "text": "你好",
+      "composition_starts": 1,
+      "composition_ends": 1
+    },
+    {
+      "case": "Shift in web composer from Chinese",
+      "text": "你好你好",
+      "composition_starts": 1,
+      "shift_keydown": {
+        "trusted": true,
+        "shiftKey": true
+      },
+      "shift_keyup": {
+        "trusted": true,
+        "shiftKey": false
+      },
+      "mode_changed": false
+    },
+    {
+      "case": "Second round English in composer",
+      "text": "nihao ",
+      "composition_starts": 0
+    },
+    {
+      "case": "Second round Shift from English in composer",
+      "text": "nihao nihao ",
+      "composition_starts": 0,
+      "shift_keydown": {
+        "trusted": true,
+        "shiftKey": true
+      },
+      "shift_keyup": {
+        "trusted": true,
+        "shiftKey": false
+      },
+      "mode_changed": false
+    },
+    {
+      "case": "Final Chinese restore via address bar, then native click",
+      "text": "你好",
+      "composition_starts": 1,
+      "composition_ends": 1,
+      "page_focused": true,
+      "editor_focused": true
+    }
+  ],
+  "shift_space_route_test": {
+    "input_method_build": "10",
+    "before": "ni\u0027hao",
+    "after": "你好",
+    "composition_starts": 1,
+    "composition_ends": 1,
+    "native_key_event": true,
+    "proves": "Shift+Space can use the IMK keyDown path on this page",
+    "does_not_prove": "build 12 mode switching passed real browser acceptance"
+  },
+  "final_state": {
+    "system_source_unchanged": "app.qiyan.inputmethod.Qiyan.Hans",
+    "input_mode": "Chinese",
+    "messages_sent": 0,
+    "browser_left_open_for_user": true
+  },
+  "limitations": [
+    "Native CGEvents are automated events, not manual hardware keystrokes.",
+    "Early CDP-only clicks did not reliably change the Cocoa first responder after address-bar focus; those rounds were excluded.",
+    "This reproduces Shift mode-switch failure in this Chrome web composer, not every reported application or a Chinese-menu state mismatch."
+  ]
+}

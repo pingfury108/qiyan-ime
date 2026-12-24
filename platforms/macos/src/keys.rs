@@ -1,5 +1,6 @@
 //! Key-down mapping and bare-Shift gesture recognition. Shortcuts are never
-//! converted into text, and Shift plus another key is not a language toggle.
+//! converted into text. Shift+Space is an explicit mode shortcut; other Shift
+//! chords are not language toggles.
 
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use qiyan_core::{Key, Modifiers};
@@ -36,7 +37,12 @@ impl EventMapper {
                     return None;
                 }
                 let text = event.characters().map(|text| text.to_string());
-                key_down(event.keyCode(), text.as_deref(), shift)
+                let key = key_down(event.keyCode(), text.as_deref(), shift);
+                if key == Some(Key::ToggleMode) && event.isARepeat() {
+                    Some(Key::Consume)
+                } else {
+                    key
+                }
             }
             _ => {
                 self.shift_tap = false;
@@ -79,15 +85,18 @@ fn key_down(code: u16, text: Option<&str>, shift: bool) -> Option<Key> {
         KEY_BACKSPACE => return Some(Key::Backspace),
         KEY_RETURN | KEY_KEYPAD_ENTER => return Some(Key::Enter),
         KEY_ESCAPE => return Some(Key::Escape),
-        KEY_SPACE => return Some(Key::Space),
+        KEY_SPACE => return Some(if shift { Key::ToggleMode } else { Key::Space }),
+        116 if !shift => return Some(Key::PagePrev),
+        121 if !shift => return Some(Key::PageNext),
+        126 if !shift => return Some(Key::CandidatePrev),
+        125 if !shift => return Some(Key::CandidateNext),
+        116 | 121 | 123..=126 => return None,
         _ => {}
     }
     match text?.chars().next()? {
         digit @ '1'..='9' => Some(Key::Digit(digit as u8 - b'0')),
         '0' => Some(Key::Digit(0)),
-        '[' => Some(Key::PagePrev),
-        ']' => Some(Key::PageNext),
-        ' ' => Some(Key::Space),
+        ' ' => Some(if shift { Key::ToggleMode } else { Key::Space }),
         ch if ch.is_ascii_punctuation() => Some(Key::Punctuation(ch)),
         ch if ch.is_ascii() => Some(Key::Character {
             ch: ch.to_ascii_lowercase(),
@@ -132,6 +141,7 @@ mod tests {
     #[test]
     fn special_keys_and_shifted_letters_keep_their_actions() {
         assert_eq!(key_down(KEY_SPACE, None, false), Some(Key::Space));
+        assert_eq!(key_down(KEY_SPACE, None, true), Some(Key::ToggleMode));
         assert_eq!(key_down(KEY_BACKSPACE, None, false), Some(Key::Backspace));
         assert_eq!(
             key_down(0, Some("A"), true),
@@ -144,6 +154,16 @@ mod tests {
     }
 
     #[test]
+    fn shift_space_is_explicit_even_if_modifier_events_were_not_delivered() {
+        let mut mapper = EventMapper::default();
+        // Some web clients forward keyDown to IMK but not flagsChanged.
+        assert_eq!(key_down(KEY_SPACE, Some(" "), true), Some(Key::ToggleMode));
+        mapper.shift_down = true;
+        mapper.shift_tap = false;
+        assert_eq!(mapper.modifiers(KEY_LEFT_SHIFT, false, false), None);
+    }
+
+    #[test]
     fn shifted_punctuation_is_not_a_digit_or_a_language_toggle() {
         for ch in "!@#$%^&*()?:<>\"{}".chars() {
             assert_eq!(
@@ -151,7 +171,7 @@ mod tests {
                 Some(Key::Punctuation(ch))
             );
         }
-        assert_eq!(key_down(33, Some("["), false), Some(Key::PagePrev));
-        assert_eq!(key_down(30, Some("]"), false), Some(Key::PageNext));
+        assert_eq!(key_down(33, Some("["), false), Some(Key::Punctuation('[')));
+        assert_eq!(key_down(30, Some("]"), false), Some(Key::Punctuation(']')));
     }
 }

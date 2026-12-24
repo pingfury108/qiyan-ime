@@ -1,0 +1,20 @@
+{
+  "type": "design",
+  "title": "栖言 · Web 表单输入对照",
+  "prompt": "用本地原生文本控件和动态只读/可编辑状态对照排查浏览器中文输入；保留隐私，不上传或记录输入内容。",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "Web 表单输入对照": {
+      "versions": [{
+        "path": "probe.html",
+        "createdAt": "2026-12-24T10:48:35Z",
+        "status": "needs-review",
+        "subtitle": "本地真实控件排查页，合成事件仅自检按钮与日志，不表示 IMK 已验收",
+        "viewport": { "width": 1040, "height": 1400 }
+      }]
+    }
+  },
+  "createdAt": "2026-12-24T10:48:35Z",
+  "updatedAt": "2026-12-24T10:48:35Z"
+}

@@ -71,8 +71,14 @@ fn idle_chinese_marks_quotes_and_brackets_use_the_engine_map() {
                 assert!(outcome.handled);
                 assert!(session.snapshot().is_none());
             }
-            assert_eq!(session.handle(Key::PagePrev).committed(), Some("【"));
-            assert_eq!(session.handle(Key::PageNext).committed(), Some("】"));
+            assert_eq!(
+                session.handle(Key::Punctuation('[')).committed(),
+                Some("【")
+            );
+            assert_eq!(
+                session.handle(Key::Punctuation(']')).committed(),
+                Some("】")
+            );
             for key in ['-', '+', '=', '%'] {
                 assert!(!session.handle(Key::Punctuation(key)).handled);
             }
@@ -134,8 +140,8 @@ fn composition_commits_before_either_mark_and_rejects_the_old_click() {
             let mut session = session(runtime);
             type_text(&mut session, "nihao");
             assert_eq!(
-                session.handle(Key::Punctuation('+')).committed(),
-                Some("你好+")
+                session.handle(Key::Punctuation('|')).committed(),
+                Some("你好|")
             );
         },
     );
@@ -267,6 +273,71 @@ fn punctuation_can_commit_the_visible_emoji_candidate_without_forcing_chinese_wo
                 session.handle(Key::PageNext);
             }
             panic!("expected emoji candidate");
+        },
+    );
+}
+
+#[test]
+fn ordinary_navigation_pages_but_url_and_expression_operators_remain_input() {
+    with_runtime(
+        |config| config,
+        |runtime| {
+            let mut session = session(runtime);
+            type_text(&mut session, "nihao");
+            let before = session.engine().inner().display_snapshot().editing_text;
+            assert!(session.handle(Key::Punctuation('+')).handled);
+            assert_eq!(session.snapshot().unwrap().page, 1);
+            assert_eq!(
+                session.engine().inner().display_snapshot().editing_text,
+                before
+            );
+            session.invalidate();
+            type_text(&mut session, "www");
+            assert!(session.handle(Key::Punctuation('.')).handled);
+            for ch in ['-', '+', '='] {
+                let outcome = session.handle(Key::Punctuation(ch));
+                assert!(outcome.handled);
+                assert!(outcome.committed().is_none());
+                assert_eq!(session.snapshot().unwrap().page, 0);
+            }
+            assert_eq!(
+                session.engine().inner().display_snapshot().editing_text,
+                "www.-+="
+            );
+            let mut options = msime_engine::SessionOptions::new(runtime.paths().clone());
+            options.learning = false;
+            options.local_modes.expression = true;
+            let mut session = Session::new(
+                MsimeSession::new(msime_engine::Session::new(options).unwrap()),
+                2,
+                SessionConfig::default(),
+            );
+            assert!(
+                session
+                    .handle(Key::Character {
+                        ch: 'V',
+                        modifiers: Modifiers { shift: true }
+                    })
+                    .handled
+            );
+            assert!(
+                session
+                    .handle(Key::Character {
+                        ch: '1',
+                        modifiers: Modifiers::default()
+                    })
+                    .handled
+            );
+            for ch in ['+', '-'] {
+                let before = session.engine().inner().display_snapshot().editing_text;
+                let outcome = session.handle(Key::Punctuation(ch));
+                assert!(outcome.handled);
+                assert!(outcome.committed().is_none());
+                assert_ne!(
+                    session.engine().inner().display_snapshot().editing_text,
+                    before
+                );
+            }
         },
     );
 }

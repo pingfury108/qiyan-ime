@@ -90,6 +90,47 @@ fn mixed_emoji_rows_render_and_report_a_stamped_click() {
 }
 
 #[test]
+fn page_label_updates_without_changing_candidate_click_stamps() {
+    let _serial = SURFACE_TEST.lock().unwrap();
+    let mut app = Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).unwrap();
+    send_view(view());
+    app.wait_for("1 / 2").unwrap();
+    let clicked = Arc::new(Mutex::new(None));
+    let sink = clicked.clone();
+    qiyan_ui::on_click(move |click| *sink.lock().unwrap() = Some(click));
+    let mut next = view();
+    next.page = 1;
+    next.stamp.page = 1;
+    next.highlighted = Some(1);
+    send_view(next);
+    app.wait_for("2 / 2").unwrap();
+    app.press("id:candidate-row >> nth=1").unwrap();
+    assert_eq!(clicked.lock().unwrap().unwrap().stamp.page, 1);
+    send_view(CandidateView {
+        show: true,
+        preedit: "n".to_owned(),
+        ..CandidateView::default()
+    });
+    app.wait_for("n").unwrap();
+    assert!(!app.screen().matches("id:candidate-page").unwrap());
+}
+
+#[test]
+fn page_label_is_bounded_and_never_shows_for_an_empty_or_hidden_surface() {
+    let mut snapshot = view();
+    assert_eq!(qiyan_ui::page_label(&snapshot).as_deref(), Some("1 / 2"));
+    snapshot.page = u32::MAX;
+    assert_eq!(qiyan_ui::page_label(&snapshot).as_deref(), Some("2 / 2"));
+    snapshot.page_count = 1;
+    assert_eq!(qiyan_ui::page_label(&snapshot).as_deref(), Some("1 / 1"));
+    snapshot.page_count = 0;
+    assert!(qiyan_ui::page_label(&snapshot).is_none());
+    snapshot.page_count = 2;
+    snapshot.show = false;
+    assert!(qiyan_ui::page_label(&snapshot).is_none());
+}
+
+#[test]
 fn preedit_is_visible_while_candidate_rows_are_not_ready() {
     let _serial = SURFACE_TEST.lock().unwrap();
     let mut app = Headless::start(EngineConfig::new(Root::of::<qiyan_ui::Candidates>())).unwrap();

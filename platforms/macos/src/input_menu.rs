@@ -50,7 +50,7 @@ pub fn for_state(mode: InputMode, punctuation: PunctuationMode) -> Option<Retain
     }
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     let hint = NSMenuItem::new(mtm);
-    hint.setTitle(&NSString::from_str("单独按 Shift 切换中英文"));
+    hint.setTitle(&NSString::from_str("Shift / Shift+Space 切换中英文"));
     hint.setEnabled(false);
     menu.addItem(&hint);
     Some(menu)

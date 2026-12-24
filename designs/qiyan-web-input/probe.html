@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>栖言 · Web 表单输入对照</title>
+<style>
+:root{font-family:-apple-system,"SF Pro Text","PingFang SC",sans-serif;color:#202624;background:#f3f5f4;--surface:#fff;--line:#d7dfdb;--muted:#52645e;--accent:#24665a}*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:36px 24px}h1{font-size:28px;letter-spacing:-.6px;margin:8px 0 12px}h2{font-size:18px;margin:0 0 16px}p{line-height:1.75;margin:8px 0;color:var(--muted)}.eyebrow{font-size:12px;color:var(--accent);font-weight:600}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:24px}section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px}label{display:flex;flex-direction:column;gap:8px;font-size:14px;margin-bottom:16px}input,textarea,[contenteditable]{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:42px;width:100%}textarea{resize:vertical;min-height:90px}input:focus,textarea:focus,[contenteditable]:focus{outline:2px solid var(--accent);outline-offset:2px}.tools{display:flex;flex-wrap:wrap;gap:8px}button{font:inherit;font-size:13px;background:var(--surface);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:9px 12px;cursor:pointer}button:hover{background:#e7f0ec}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.status{font-size:13px;color:var(--accent);min-height:24px}pre{font:12px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;margin:0}#events{margin-top:24px}.note{font-size:12px}a{color:var(--accent)}@media(max-width:720px){.grid{grid-template-columns:1fr}main{padding:24px 16px}}@media(prefers-color-scheme:dark){:root{color:#e7eeeb;background:#141917;--surface:#1e2723;--line:#455a50;--muted:#b4c6bc;--accent:#a0d1bd}button:hover{background:#2a3932}}
+</style>
+</head>
+<body>
+<main data-screen-label="Web 表单输入对照">
+<div class="eyebrow">QIYAN / 本地排查页</div>
+<h1>中文已选中，但表单不接收组字？</h1>
+<p>先比较原生表单与动态编辑器。页面不拦截输入、不上传或保存内容；日志仅包含事件与控件状态，不包含按键字符或组字内容。请只输入测试文字。</p>
+<div class="grid">
+<section>
+<h2>01 · 原生控件基线</h2>
+<label>普通文本<input id="plain" type="text" autocomplete="off" placeholder="输入 nihao，再按空格"></label>
+<label>搜索框<input id="search" type="search" autocomplete="off" placeholder="与浏览器地址栏对照"></label>
+<label>多行文本<textarea id="multiline" placeholder="尝试中文、标点与候选翻页"></textarea></label>
+<label>可编辑区域<div id="editable" contenteditable="true" role="textbox" aria-label="可编辑区域"></div></label>
+</section>
+<section>
+<h2>02 · 保持同一个焦点，改变可编辑状态</h2>
+<label>动态 readonly<input id="dynamic-input" type="text" autocomplete="off" placeholder="点击下方按钮后，等待恢复可写"></label>
+<div class="tools"><button id="readonly-cycle" type="button">聚焦 → 只读 → 恢复可写</button></div>
+<p class="status" id="readonly-status" role="status">尚未执行</p>
+<label>动态 contenteditable<div id="dynamic-editor" contenteditable="true" tabindex="0" role="textbox" aria-label="动态编辑器"></div></label>
+<div class="tools"><button id="editable-cycle" type="button">聚焦 → 不可编辑 → 恢复编辑</button></div>
+<p class="status" id="editable-status" role="status">尚未执行</p>
+<p class="note">如果这里失败、基线正常，再点击普通文本框并返回，比较是否恢复。这是定位浏览器焦点桥接的测试，不代表已复现你的业务页面。</p>
+</section>
+</div>
+<section id="events">
+<div class="tools"><h2>03 · 事件证据</h2><button id="clear-log" type="button">清空日志</button></div>
+<p class="note">观察 compositionstart / update / end 与 beforeinput / input；没有组字事件不能单凭此断定输入法失效。与同一字段上的系统拼音对照。</p>
+<pre id="event-log" aria-live="off">等待输入事件。</pre>
+</section>
+<p class="note">测试顺序：普通文本 → 动态 readonly → 动态 contenteditable → 返回普通文本。分别测试直接点击、Tab 进入、切换应用后返回和弹窗首次聚焦。与本页无关的网页校验、扩展或业务脚本仍需另行检查。</p>
+<p class="note">参考：<a href="https://github.com/yetanotherbrowser/yab/pull/1358">Yab / CEF 动态编辑焦点报告</a>（特定浏览器实现，不是所有 Chromium 的共同结论）。</p>
+</main>
+<script>
+const logNode=document.querySelector("#event-log");
+const rows=[];
+function record(kind,target,extra={}){
+  rows.push({event:kind,target:target?.id||target?.tagName?.toLowerCase()||"window",editable:!!target?.isContentEditable,readonly:!!target?.readOnly,...extra});
+  if(rows.length>100)rows.shift();
+  logNode.textContent=rows.map(row=>JSON.stringify(row)).join("\n");
+}
+for(const kind of ["focusin","focusout","compositionstart","compositionupdate","compositionend","beforeinput","input","keydown"]){
+  document.addEventListener(kind,event=>{
+    if(!event.target.matches("input,textarea,[role=textbox]"))return;
+    const extra={};
+    if("isComposing" in event)extra.composing=event.isComposing;
+    if("inputType" in event)extra.inputType=event.inputType;
+    queueMicrotask(()=>record(kind,event.target,{...extra,prevented:event.defaultPrevented}));
+  },true);
+}
+window.addEventListener("focus",()=>record("window-focus"));
+window.addEventListener("blur",()=>record("window-blur"));
+document.addEventListener("visibilitychange",()=>record("visibility",null,{state:document.visibilityState}));
+function cycle(buttonId,targetId,statusId,attribute,off,on){
+  let busy=false;
+  document.getElementById(buttonId).addEventListener("click",()=>{
+    if(busy)return;
+    busy=true;
+    const target=document.getElementById(targetId),status=document.getElementById(statusId);
+    target.setAttribute(attribute,off);
+    target.focus();
+    status.textContent="已聚焦不可编辑控件，600ms 后恢复；恢复后输入测试中文。";
+    record("editable-off",target);
+    setTimeout(()=>{
+      if(on===null)target.removeAttribute(attribute);else target.setAttribute(attribute,on);
+      status.textContent="已恢复可编辑；未主动重新 focus。当前焦点："+(document.activeElement===target?"仍是该控件":"已离开该控件");
+      record("editable-on",target,{stillFocused:document.activeElement===target});
+      busy=false;
+    },600);
+  });
+}
+cycle("readonly-cycle","dynamic-input","readonly-status","readonly","",null);
+cycle("editable-cycle","dynamic-editor","editable-status","contenteditable","false","true");
+document.getElementById("clear-log").addEventListener("click",()=>{rows.length=0;logNode.textContent="等待输入事件。"});
+if(new URLSearchParams(location.search).has("selftest")){
+  const target=document.getElementById("plain");
+  target.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:"synthetic-private-test"}));
+  document.getElementById("readonly-cycle").click();
+  document.getElementById("editable-cycle").click();
+  setTimeout(()=>{
+    const ok=!document.getElementById("dynamic-input").readOnly&&document.getElementById("dynamic-editor").isContentEditable&&rows.some(row=>row.event==="compositionstart")&&!logNode.textContent.includes("synthetic-private-test");
+    document.body.dataset.selftest=ok?"passed":"failed";
+  },750);
+}
+</script>
+</body>
+</html>

@@ -37,5 +37,6 @@ fn native_menu_has_one_checked_mode_and_live_actions() {
             assert!(items[index]["action"].is_null());
         }
         assert_eq!(items[6]["enabled"], false);
+        assert_eq!(items[6]["title"], "Shift / Shift+Space 切换中英文");
     }
 }

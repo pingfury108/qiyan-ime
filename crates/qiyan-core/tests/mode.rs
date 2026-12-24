@@ -107,6 +107,26 @@ fn focus_invalidation_preserves_language_but_clears_composition() {
     assert!(!session.handle(character('n')).handled);
 }
 #[test]
+fn repeated_shortcuts_are_consumed_without_mode_or_composition_changes() {
+    let mut session = session();
+    session.handle(character('n'));
+    let before = session.snapshot();
+    let revision = session.engine().revision;
+    let calls = session.engine().calls;
+    let outcome = session.handle(Key::Consume);
+    assert!(outcome.handled);
+    assert!(outcome.effects.is_empty());
+    assert_eq!(session.snapshot(), before);
+    assert_eq!(session.engine().revision, revision);
+    assert_eq!(session.engine().calls, calls);
+    session.set_mode(InputMode::English);
+    let revision = session.engine().revision;
+    assert!(session.handle(Key::Consume).handled);
+    assert_eq!(session.mode(), InputMode::English);
+    assert_eq!(session.engine().revision, revision);
+}
+
+#[test]
 fn framework_commit_uses_the_candidate_and_same_mode_is_a_noop() {
     let mut session = session();
     session.handle(character('n'));

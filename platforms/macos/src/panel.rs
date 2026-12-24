@@ -143,7 +143,7 @@ pub fn open(
     panel
 }
 
-/// An estimate of the content width: text is measured as CJK or Latin.
+/// Candidate and page-label widths use native shaped text metrics.
 fn size_for(view: &CandidateView) -> NSSize {
     let mut width = 20.0;
     if view.items.is_empty() {
@@ -155,6 +155,13 @@ fn size_for(view: &CandidateView) -> NSSize {
         if !item.annotation.is_empty() {
             width += 6.0 + qiyan_macos::text_metrics::width(&item.annotation, 11.0);
         }
+    }
+    if qiyan_ui::page_label(view).is_some() {
+        width += 8.0
+            + qiyan_macos::text_metrics::width(
+                &format!("{} / {}", view.page_count, view.page_count),
+                11.0,
+            );
     }
     let width = width.clamp(PANEL_MIN_WIDTH, PANEL_MAX_WIDTH);
     NSSize::new(width, PANEL_HEIGHT)

@@ -545,6 +545,289 @@ fn native_english_mode_does_not_translate_punctuation_even_with_chinese_marks_se
 }
 
 #[test]
+fn native_navigation_never_inserts_page_keys_and_space_uses_the_highlight() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        type_text(session, &mut mapper, &client, "nihao");
+        let marked = client.ivars().borrow().marked.clone();
+        for (text, code, flags, page) in [
+            ("-", 27, NSEventModifierFlags::empty(), 0),
+            ("=", 24, NSEventModifierFlags::empty(), 1),
+            ("-", 27, NSEventModifierFlags::empty(), 0),
+            ("+", 24, NSEventModifierFlags::Shift, 1),
+            ("", 116, NSEventModifierFlags::empty(), 0),
+            ("", 121, NSEventModifierFlags::empty(), 1),
+        ] {
+            let outcome = dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(NSEventType::KeyDown, text, code, flags),
+            );
+            assert!(outcome.handled);
+            assert!(outcome.effects.is_empty());
+            assert_eq!(session.snapshot().unwrap().page, page);
+            assert!(client.ivars().borrow().inserted.is_empty());
+            assert_eq!(client.ivars().borrow().marked, marked);
+        }
+        dispatch(
+            session,
+            &mut mapper,
+            &client,
+            &event(NSEventType::KeyDown, "", 125, NSEventModifierFlags::empty()),
+        );
+        assert_eq!(session.snapshot().unwrap().highlighted, Some(1));
+        let expected = session.snapshot().unwrap().candidates[1].text.clone();
+        assert_eq!(
+            dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::empty())
+            )
+            .committed(),
+            Some(expected.as_str())
+        );
+        assert_eq!(client.ivars().borrow().inserted, [expected]);
+        assert!(client.ivars().borrow().marked.is_empty());
+    });
+}
+
+#[test]
+fn native_modified_arrows_and_page_keys_are_not_candidate_navigation() {
+    let mut mapper = EventMapper::default();
+    for code in [116, 121, 123, 124, 125, 126] {
+        for flags in [
+            NSEventModifierFlags::Shift,
+            NSEventModifierFlags::Command,
+            NSEventModifierFlags::Option,
+            NSEventModifierFlags::Control,
+        ] {
+            assert!(mapper
+                .action(&event(NSEventType::KeyDown, "", code, flags))
+                .is_none());
+        }
+    }
+    for (code, expected) in [
+        (116, Key::PagePrev),
+        (121, Key::PageNext),
+        (126, Key::CandidatePrev),
+        (125, Key::CandidateNext),
+    ] {
+        assert_eq!(
+            mapper.action(&event(
+                NSEventType::KeyDown,
+                "",
+                code,
+                NSEventModifierFlags::empty()
+            )),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn shift_space_switches_both_ways_without_flags_changed_delivery() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        for _ in 0..3 {
+            assert!(
+                dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::Shift)
+                )
+                .handled
+            );
+            assert_eq!(session.mode(), InputMode::English);
+            assert!(
+                !dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(
+                        NSEventType::FlagsChanged,
+                        "",
+                        56,
+                        NSEventModifierFlags::empty()
+                    )
+                )
+                .handled
+            );
+            assert!(
+                !dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(NSEventType::KeyDown, "n", 45, NSEventModifierFlags::empty())
+                )
+                .handled
+            );
+            assert!(
+                dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::Shift)
+                )
+                .handled
+            );
+            assert_eq!(session.mode(), InputMode::Chinese);
+            assert!(
+                !dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(
+                        NSEventType::FlagsChanged,
+                        "",
+                        56,
+                        NSEventModifierFlags::empty()
+                    )
+                )
+                .handled
+            );
+            type_text(session, &mut mapper, &client, "nihao");
+            assert_eq!(
+                dispatch(
+                    session,
+                    &mut mapper,
+                    &client,
+                    &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::empty())
+                )
+                .committed(),
+                Some("你好")
+            );
+        }
+        assert_eq!(client.ivars().borrow().inserted, ["你好", "你好", "你好"]);
+    });
+}
+
+#[test]
+fn shift_space_commits_pending_spelling_once_and_preserves_the_punctuation_choice() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        session.set_punctuation_mode(PunctuationMode::English);
+        type_text(session, &mut mapper, &client, "nihao");
+        session.handle(Key::PageNext);
+        let stamp = session.snapshot().unwrap().stamp;
+        mapper.action(&event(
+            NSEventType::FlagsChanged,
+            "",
+            56,
+            NSEventModifierFlags::Shift,
+        ));
+        let outcome = dispatch(
+            session,
+            &mut mapper,
+            &client,
+            &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::Shift),
+        );
+        assert_eq!(outcome.committed(), Some("nihao"));
+        assert_eq!(session.mode(), InputMode::English);
+        assert!(session.snapshot().is_none());
+        assert!(session.select_stamped(stamp, 0).stale);
+        assert!(
+            !dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(
+                    NSEventType::FlagsChanged,
+                    "",
+                    56,
+                    NSEventModifierFlags::empty()
+                )
+            )
+            .handled
+        );
+        assert_eq!(session.mode(), InputMode::English);
+        assert_eq!(session.punctuation_mode(), PunctuationMode::English);
+        assert_eq!(client.ivars().borrow().inserted, ["nihao"]);
+        assert!(client.ivars().borrow().marked.is_empty());
+    });
+}
+
+#[test]
+fn held_shift_space_is_consumed_without_double_toggling_or_inserting_spaces() {
+    with_session(|session| {
+        let client = client();
+        let mut mapper = EventMapper::default();
+        dispatch(
+            session,
+            &mut mapper,
+            &client,
+            &event(NSEventType::KeyDown, " ", 49, NSEventModifierFlags::Shift),
+        );
+        for _ in 0..3 {
+            let repeated = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                NSEventType::KeyDown, NSPoint::default(), NSEventModifierFlags::Shift, 0.0, 0, None,
+                &NSString::from_str(" "), &NSString::from_str(" "), true, 49).unwrap();
+            let outcome = dispatch(session, &mut mapper, &client, &repeated);
+            assert!(outcome.handled);
+            assert!(outcome.effects.is_empty());
+            assert_eq!(session.mode(), InputMode::English);
+        }
+        assert!(client.ivars().borrow().inserted.is_empty());
+        assert!(
+            !dispatch(
+                session,
+                &mut mapper,
+                &client,
+                &event(
+                    NSEventType::FlagsChanged,
+                    "",
+                    56,
+                    NSEventModifierFlags::empty()
+                )
+            )
+            .handled
+        );
+    });
+}
+
+#[test]
+fn modifier_shortcuts_and_focus_reset_do_not_trigger_shift_space_again() {
+    let mut mapper = EventMapper::default();
+    for flags in [
+        NSEventModifierFlags::Command,
+        NSEventModifierFlags::Control,
+        NSEventModifierFlags::Option,
+    ] {
+        assert!(mapper
+            .action(&event(
+                NSEventType::KeyDown,
+                " ",
+                49,
+                flags | NSEventModifierFlags::Shift
+            ))
+            .is_none());
+    }
+    assert_eq!(
+        mapper.action(&event(
+            NSEventType::KeyDown,
+            " ",
+            49,
+            NSEventModifierFlags::Shift
+        )),
+        Some(Key::ToggleMode)
+    );
+    mapper.reset();
+    assert!(mapper
+        .action(&event(
+            NSEventType::FlagsChanged,
+            "",
+            56,
+            NSEventModifierFlags::empty()
+        ))
+        .is_none());
+}
+
+#[test]
 fn shift_mouse_chords_do_not_toggle() {
     let mut mapper = EventMapper::default();
     mapper.action(&event(

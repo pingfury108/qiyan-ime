@@ -49,7 +49,7 @@ fn render_template(template: &str, display_name: &str) -> Result<String, String>
         ("@@DISPLAY_NAME@@", display_name),
         ("@@INPUT_SOURCE_ICON_FILE@@", INPUT_SOURCE_ICON_FILE),
         ("@@VERSION@@", env!("CARGO_PKG_VERSION")),
-        ("@@BUILD@@", "10"),
+        ("@@BUILD@@", "12"),
     ] {
         rendered = rendered.replace(token, value);
     }

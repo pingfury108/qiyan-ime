@@ -180,6 +180,13 @@ impl<E: Engine> Session<E> {
 
     /// Apply one input action.
     pub fn handle(&mut self, key: Key) -> Outcome {
+        if key == Key::Consume {
+            return Outcome {
+                handled: true,
+                snapshot: self.snapshot(),
+                ..Outcome::default()
+            };
+        }
         if self.mode == InputMode::English && key != Key::ToggleMode {
             return Outcome::unhandled();
         }
@@ -215,30 +222,25 @@ impl<E: Engine> Session<E> {
             }
             Key::Space => return self.handle_space(),
             Key::Digit(digit) => return self.handle_digit(digit),
-            Key::PagePrev => {
-                return if composing {
-                    self.turn_page(false)
-                } else {
-                    self.handle_punctuation('[')
-                }
-            }
-            Key::PageNext => {
-                return if composing {
-                    self.turn_page(true)
-                } else {
-                    self.handle_punctuation(']')
-                }
-            }
+            Key::PagePrev => return self.turn_page(false),
+            Key::PageNext => return self.turn_page(true),
+            Key::CandidatePrev => return self.move_candidate(false),
+            Key::CandidateNext => return self.move_candidate(true),
             Key::ToggleMode => return self.set_mode(self.mode.toggled()),
+            Key::Consume => unreachable!("handled before language dispatch"),
         };
         if engine.handled && engine.commit.is_none() && !composing && self.last_preedit.is_empty() {
             // An engine that consumes a character without starting composition
             // or committing has nothing for the host to do.
         }
         let handled = engine.handled;
+        let previous_preedit = self.last_preedit.clone();
         let mut outcome = self.finish(handled, engine);
         if !handled {
             return Outcome::unhandled();
+        }
+        if self.last_preedit != previous_preedit {
+            self.reset_page();
         }
         self.clamp_page();
         outcome.snapshot = self.compose_snapshot();
@@ -248,6 +250,13 @@ impl<E: Engine> Session<E> {
     fn handle_punctuation(&mut self, ch: char) -> Outcome {
         if !ch.is_ascii_punctuation() {
             return Outcome::unhandled();
+        }
+        if !self.engine.takes_symbol(ch) && self.snapshot().is_some_and(|view| !view.is_empty()) {
+            match ch {
+                '-' | '[' => return self.turn_page(false),
+                '=' | '+' | ']' => return self.turn_page(true),
+                _ => {}
+            }
         }
         let candidate = self
             .snapshot()
@@ -355,7 +364,7 @@ impl<E: Engine> Session<E> {
         let Some(view) = self.snapshot() else {
             return Outcome::unhandled();
         };
-        if !view.has_pages() {
+        if view.is_empty() {
             return Outcome::unhandled();
         }
         let last = view.page_count - 1;
@@ -367,6 +376,7 @@ impl<E: Engine> Session<E> {
         if next == self.page {
             return Outcome {
                 handled: true,
+                snapshot: Some(view),
                 ..Outcome::default()
             };
         }
@@ -376,6 +386,25 @@ impl<E: Engine> Session<E> {
         Outcome {
             handled: true,
             snapshot,
+            ..Outcome::default()
+        }
+    }
+
+    fn move_candidate(&mut self, forward: bool) -> Outcome {
+        let Some(view) = self.snapshot().filter(|view| !view.is_empty()) else {
+            return Outcome::unhandled();
+        };
+        let current = self.page_offset() + self.highlighted;
+        let next = if forward {
+            current.saturating_add(1).min(view.total - 1)
+        } else {
+            current.saturating_sub(1)
+        };
+        self.page = (next / self.config.page_size as usize) as u32;
+        self.highlighted = next % self.config.page_size as usize;
+        Outcome {
+            handled: true,
+            snapshot: self.compose_snapshot(),
             ..Outcome::default()
         }
     }

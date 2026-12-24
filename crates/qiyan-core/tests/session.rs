@@ -210,7 +210,7 @@ fn the_first_page_cannot_turn_back() {
 
     let outcome = session.handle(Key::PagePrev);
     assert!(outcome.handled);
-    assert!(outcome.snapshot.is_none(), "the view did not change");
+    assert_eq!(outcome.snapshot.unwrap().page, 0, "the view stays visible");
 }
 
 #[test]
@@ -376,8 +376,14 @@ fn punctuation_uses_the_current_page_and_invalidates_the_old_candidate_stamp() {
 #[test]
 fn idle_brackets_use_punctuation_but_composing_brackets_keep_paging() {
     let mut session = session();
-    assert_eq!(session.handle(Key::PagePrev).committed(), Some("【"));
-    assert_eq!(session.handle(Key::PageNext).committed(), Some("】"));
+    assert_eq!(
+        session.handle(Key::Punctuation('[')).committed(),
+        Some("【")
+    );
+    assert_eq!(
+        session.handle(Key::Punctuation(']')).committed(),
+        Some("】")
+    );
     type_letters(&mut session, "ni");
     assert!(session.handle(Key::PageNext).committed().is_none());
     assert_eq!(session.snapshot().unwrap().page, 1);
@@ -401,6 +407,137 @@ fn punctuation_preference_is_live_without_erasing_composition_or_mode() {
     session.invalidate();
     assert_eq!(session.punctuation_mode(), PunctuationMode::English);
     assert!(!session.handle(Key::Punctuation(',')).handled);
+}
+
+#[test]
+fn plus_equals_minus_and_legacy_brackets_page_without_text_effects() {
+    for forward in ['=', '+', ']'] {
+        let mut session = session();
+        type_letters(&mut session, "ni");
+        let revision = session.engine().revision;
+        let outcome = session.handle(Key::Punctuation(forward));
+        assert!(outcome.handled);
+        assert!(outcome.effects.is_empty());
+        assert_eq!(outcome.snapshot.unwrap().page, 1);
+        assert_eq!(session.engine().revision, revision);
+        for backward in ['-', '['] {
+            let outcome = session.handle(Key::Punctuation(backward));
+            assert!(outcome.handled);
+            assert!(outcome.effects.is_empty());
+            assert_eq!(outcome.snapshot.unwrap().page, 0);
+        }
+    }
+}
+
+#[test]
+fn single_page_and_first_last_boundaries_are_consumed_without_hiding_or_wrapping() {
+    let mut session = session();
+    session.set_config(SessionConfig { page_size: 20 });
+    type_letters(&mut session, "ni");
+    for key in [
+        Key::PagePrev,
+        Key::PageNext,
+        Key::Punctuation('-'),
+        Key::Punctuation('+'),
+    ] {
+        let outcome = session.handle(key);
+        assert!(outcome.handled);
+        assert!(outcome.effects.is_empty());
+        assert_eq!(outcome.snapshot.unwrap().page, 0);
+    }
+    session.set_config(SessionConfig { page_size: 5 });
+    type_letters(&mut session, "ni");
+    for _ in 0..5 {
+        session.handle(Key::PageNext);
+    }
+    let outcome = session.handle(Key::PageNext);
+    let view = outcome.snapshot.unwrap();
+    assert_eq!(view.page, 2);
+    assert_eq!(view.candidates.len(), 2);
+    assert_eq!(view.highlighted, Some(0));
+}
+
+#[test]
+fn arrows_walk_candidates_across_pages_and_space_commits_the_highlight() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    let revision = session.engine().revision;
+    for _ in 0..6 {
+        let outcome = session.handle(Key::CandidateNext);
+        assert!(outcome.handled);
+        assert!(outcome.effects.is_empty());
+    }
+    assert_eq!(session.snapshot().unwrap().page, 1);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(0));
+    session.handle(Key::CandidatePrev);
+    assert_eq!(session.snapshot().unwrap().page, 0);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(5));
+    assert_eq!(session.engine().revision, revision);
+    assert_eq!(session.handle(Key::Space).committed(), Some("ni:5"));
+}
+
+#[test]
+fn candidate_edges_stop_and_page_turns_reset_highlight() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    assert!(session.handle(Key::CandidatePrev).handled);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(0));
+    for _ in 0..20 {
+        session.handle(Key::CandidateNext);
+    }
+    assert_eq!(session.snapshot().unwrap().page, 1);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(5));
+    session.handle(Key::PagePrev);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(0));
+}
+
+#[test]
+fn editing_after_navigation_returns_to_the_first_candidate() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    session.handle(Key::PageNext);
+    session.handle(Key::CandidateNext);
+    type_letters(&mut session, "h");
+    assert_eq!(session.snapshot().unwrap().page, 0);
+    assert_eq!(session.snapshot().unwrap().highlighted, Some(0));
+    session.handle(Key::PageNext);
+    session.handle(Key::Backspace);
+    assert_eq!(session.snapshot().unwrap().page, 0);
+}
+
+#[test]
+fn idle_and_english_navigation_reaches_the_application() {
+    let mut session = session();
+    for mode in [
+        qiyan_core::InputMode::Chinese,
+        qiyan_core::InputMode::English,
+    ] {
+        session.set_mode(mode);
+        for key in [
+            Key::PagePrev,
+            Key::PageNext,
+            Key::CandidatePrev,
+            Key::CandidateNext,
+        ] {
+            assert!(!session.handle(key).handled);
+        }
+        if mode == qiyan_core::InputMode::English {
+            for ch in "-=+".chars() {
+                assert!(!session.handle(Key::Punctuation(ch)).handled);
+            }
+        }
+    }
+}
+
+#[test]
+fn candidate_navigation_still_uses_page_local_numbers_and_rejects_old_page_clicks() {
+    let mut session = session();
+    type_letters(&mut session, "ni");
+    let stamp = session.snapshot().unwrap().stamp;
+    session.handle(Key::Punctuation('+'));
+    session.handle(Key::CandidateNext);
+    assert!(session.select_stamped(stamp, 0).stale);
+    assert_eq!(session.handle(Key::Digit(1)).committed(), Some("ni:6"));
 }
 
 #[test]
